@@ -327,12 +327,92 @@ function openDemo(btn){
   startAnim(document.getElementById('demo-fig'));
   if(d.showModal) d.showModal();
 }
+var PHOTO_BASE='https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/';
+var PHOTO={'Squat con bilanciere':'Barbell_Squat','Stacco da terra':'Barbell_Deadlift','Affondi camminati':'Barbell_Walking_Lunge','Leg press':'Leg_Press','Hip thrust':'Barbell_Hip_Thrust','Leg curl sdraiato':'Lying_Leg_Curls','Calf raise in piedi':'Standing_Calf_Raises','Panca piana con bilanciere':'Barbell_Bench_Press_-_Medium_Grip','Distensioni su panca con manubri':'Dumbbell_Bench_Press','Military press':'Barbell_Shoulder_Press','Alzate laterali':'Side_Lateral_Raise','French press':'EZ-Bar_Skullcrusher','Push-up':'Pushups','Trazioni alla sbarra':'Pullups','Lat machine avanti':'Wide-Grip_Lat_Pulldown','Rematore con bilanciere':'Bent_Over_Barbell_Row','Rematore con manubrio':'One-Arm_Dumbbell_Row','Curl con bilanciere':'Barbell_Curl','Curl con manubri alternato':'Dumbbell_Bicep_Curl','Plank':'Plank','Crunch':'Crunches','Cyclette / Bike':'Bicycling_Stationary','Camminata in salita su treadmill':'Walking_Treadmill','Circuito a corpo libero':'Bodyweight_Squat'};
+function photoSlug(name){
+  if(PHOTO[name]) return PHOTO[name];
+  for(var k in PHOTO){ if(name.indexOf(k)===0) return PHOTO[k]; }
+  return null;
+}
+var photoTimer=null, photoPhase=0, photoMode=false;
+function applyPhoto(){
+  var img1=document.getElementById('demo-img1');
+  if(img1) img1.style.opacity=photoPhase?'1':'0';
+  var lab=document.getElementById('demo-phase');
+  if(lab&&curPose) lab.textContent= photoPhase? curPose.f2 : curPose.f1;
+}
+function stopPhoto(){ if(photoTimer){clearInterval(photoTimer);photoTimer=null;} }
+function startPhoto(){
+  stopPhoto();
+  var sp=parseInt((document.getElementById('demo-speed')||{}).value||'2600',10);
+  photoPhase=0; applyPhoto();
+  photoTimer=setInterval(function(){ photoPhase=1-photoPhase; applyPhoto(); }, sp);
+  var b=document.getElementById('demo-pause'); if(b) b.textContent='Pausa';
+}
+function startAnim(fig){
+  if(photoMode){ startPhoto(); return; }
+  if(animId) cancelAnimationFrame(animId);
+  if(!curPose) return;
+  var dur=parseInt((document.getElementById('demo-speed')||{}).value||'2600',10);
+  startT=performance.now();
+  var lab=document.getElementById('demo-phase');
+  function frame(now){
+    var cyc=((now-startT)% (dur*2))/(dur);
+    var ph=cyc<1?cyc:2-cyc;
+    var k=ph*ph*(3-2*ph);
+    renderFig(fig,curPose,k,curSex);
+    if(lab) lab.textContent= cyc<1? curPose.f2 : curPose.f1;
+    animId=requestAnimationFrame(frame);
+  }
+  animId=requestAnimationFrame(frame);
+  var b=document.getElementById('demo-pause'); if(b) b.textContent='Pausa';
+}
+function togglePause(){
+  var fig=document.getElementById('demo-fig');
+  if(photoMode){
+    if(photoTimer){ stopPhoto(); document.getElementById('demo-pause').textContent='Riprendi'; }
+    else startPhoto();
+    return;
+  }
+  if(animId){ cancelAnimationFrame(animId); animId=null; document.getElementById('demo-pause').textContent='Riprendi'; }
+  else startAnim(fig);
+}
+function openDemo(btn){
+  var d=document.getElementById('demo'); if(!d) return;
+  var ex=JSON.parse(btn.getAttribute('data-ex'));
+  document.getElementById('demo-title').textContent=ex.nome;
+  document.getElementById('demo-muscle').textContent='Muscolo in lavoro: '+ex.muscolo;
+  document.getElementById('demo-cues').innerHTML=(ex.indicazioni||[]).map(function(c){return '<li>'+c+'</li>'}).join('');
+  document.getElementById('demo-err').textContent=ex.errore||'';
+  curSex=btn.getAttribute('data-sex')||'maschile';
+  curPose=getPose(ex.nome);
+  stopPhoto(); if(animId){cancelAnimationFrame(animId);animId=null;}
+  var fig=document.getElementById('demo-fig');
+  var box=document.getElementById('demo-photos');
+  var slug=photoSlug(ex.nome);
+  photoMode=!!slug;
+  if(slug&&box){
+    var img0=document.getElementById('demo-img0'), img1=document.getElementById('demo-img1');
+    img1.style.opacity='0';
+    img0.onerror=function(){ if(photoMode){ photoMode=false; box.style.display='none'; fig.style.display='block'; startAnim(fig); } };
+    img0.src=PHOTO_BASE+slug+'/0.jpg';
+    img1.src=PHOTO_BASE+slug+'/1.jpg';
+    box.style.display='block'; fig.style.display='none';
+    startPhoto();
+  } else {
+    if(box) box.style.display='none';
+    fig.style.display='block';
+    startAnim(fig);
+  }
+  if(d.showModal) d.showModal();
+}
 `;
 function demoDialog() {
   return `<dialog id="demo"><h3 id="demo-title"></h3><p><span class="badge" id="demo-muscle"></span></p>
+  <div id="demo-photos" style="position:relative;max-width:430px;margin:0 auto;display:none"><img id="demo-img0" alt="Posizione di partenza" style="width:100%;border-radius:10px;display:block"><img id="demo-img1" alt="Posizione di arrivo" style="width:100%;border-radius:10px;display:block;position:absolute;inset:0;opacity:0;transition:opacity .7s ease"></div>
   <svg id="demo-fig" viewBox="0 0 320 240" width="100%" style="max-width:430px;display:block;margin:0 auto" aria-label="Dimostrazione animata dell’esercizio"></svg>
   <p id="demo-phase" style="text-align:center;color:#ffb37e;font-weight:600"></p>
-  <p>Figura umana in stile tavola anatomica, con la postura specifica dell’esercizio: segui il movimento continuo e la freccia arancione che indica la direzione. Il muscolo in lavoro è evidenziato in rosso. La figura è maschile o femminile in base al profilo del cliente.</p>
+  <p>Foto reali di un atleta vero in palestra: l’esecuzione si alterna in automatico tra posizione di partenza e posizione di arrivo, così vedi il movimento completo. Sotto trovi le indicazioni tecniche e il muscolo in lavoro.</p>
   <ul id="demo-cues"></ul><p><strong>Errore da evitare:</strong> <span id="demo-err"></span></p>
   <label>Velocità <select id="demo-speed" onchange="startAnim(document.getElementById('demo-fig'))"><option value="3800">Lenta</option><option value="2600" selected>Normale</option><option value="1600">Veloce</option></select></label>
   <p><button class="sec" id="demo-pause" onclick="togglePause()">Pausa</button> <button onclick="document.getElementById('demo').close()">Chiudi</button></p></dialog>`;
