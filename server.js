@@ -137,6 +137,65 @@ function planToText(p) {
   return t;
 }
 
+/* ---------- Generazione con AI (OpenAI) ---------- */
+const AI_KEY = process.env.OPENAI_API_KEY || '';
+const AI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+const AI_BASE = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
+async function generatePlanAI(c) {
+  if (!AI_KEY) return null;
+  const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
+  const expLv = c.esperienza === 'avanzato' ? 3 : c.esperienza === 'intermedio' ? 2 : 1;
+  const mix = { forza: num(c.forza, 0), ipertrofia: num(c.ipertrofia, 50), definizione: num(c.definizione, 0) };
+  const sch = schemeFor(mix);
+  const cand = EX.filter(e => eqOk(e, c.attrezzatura) && e.lv <= expLv + 1);
+  const perGruppo = {};
+  cand.forEach(e => { (perGruppo[e.g] = perGruppo[e.g] || []).push(e.n + ' (' + e.m + ')'); });
+  const lista = Object.keys(perGruppo).map(g => g.toUpperCase() + ': ' + perGruppo[g].join('; ')).join('\n');
+  const profilo = [
+    'Nome: ' + c.nome + ' ' + c.cognome + ', età ' + (c.eta || 'n.d.') + ', sesso ' + c.sesso,
+    'Esperienza: ' + c.esperienza,
+    'Massa grassa: da ' + c.massaAttuale + '% a obiettivo ' + c.massaObiettivo + '%',
+    'Obiettivo (mix): forza ' + mix.forza + '%, ipertrofia/massa ' + mix.ipertrofia + '%, definizione ' + mix.definizione + '% — schema dominante: ' + sch.label,
+    'Giorni a settimana: ' + days + ', durata sessione: ' + (c.durata || 60) + ' minuti',
+    'Attrezzatura: ' + c.attrezzatura,
+    'Focus richiesto: ' + (c.focus || 'nessuno'),
+    'Limitazioni da rispettare: ' + (c.limitazioni || 'nessuna')
+  ].join('\n');
+  const prompt = 'Sei un personal trainer esperto. Crea una scheda di allenamento settimanale personalizzata per questo cliente:\n\n' + profilo + '\n\nUsa SOLO esercizi scelti da questa lista, scrivendo il nome ESATTAMENTE come appare (senza la parentesi del muscolo):\n' + lista + '\n\nRegole: rispetta giorni e durata (circa 5-8 esercizi al giorno in base a durata ed esperienza); tieni conto di focus e limitazioni (evita esercizi che possono aggravare le limitazioni dichiarate); serie, ripetizioni e recuperi coerenti con l\u2019obiettivo dominante (' + sch.label + ': riferimento ' + sch.sets + ' serie, ' + sch.reps + ' ripetizioni, recupero ' + sch.rest + ', adattabili per esercizio); nomi dei giorni "Giorno 1", "Giorno 2", ecc.; focus del giorno in poche parole (es. "Spinta + core").\n\nRispondi SOLO con un oggetto JSON in questa forma, senza testo fuori dal JSON:\n{"riepilogo":"testo breve in italiano che riassume la scheda e le scelte fatte","schema":"etichetta breve, es. Forza + Massa","giorni":[{"giorno":"Giorno 1","focus":"...","esercizi":[{"nome":"...","serie":4,"ripetizioni":"8-12","recupero":"60-90 sec","note":"consiglio tecnico breve"}]}]}';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60000);
+  let data;
+  try {
+    const r = await fetch(AI_BASE + '/chat/completions', {
+      method: 'POST', signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + AI_KEY },
+      body: JSON.stringify({ model: AI_MODEL, temperature: 0.7, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Rispondi solo con JSON valido, senza markdown.' }, { role: 'user', content: prompt }] })
+    });
+    if (!r.ok) throw new Error('Servizio AI: risposta ' + r.status);
+    data = await r.json();
+  } finally { clearTimeout(timer); }
+  const txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+  if (!txt) throw new Error('Servizio AI: risposta vuota');
+  const ai = JSON.parse(txt);
+  if (!ai.giorni || !ai.giorni.length) throw new Error('Servizio AI: scheda non valida');
+  const byName = {};
+  EX.forEach(e => { byName[e.n.toLowerCase()] = e; });
+  let tot = 0;
+  const giorni = ai.giorni.slice(0, days).map((g, gi) => {
+    const es = [];
+    (g.esercizi || []).forEach(x => {
+      const lib = byName[String(x.nome || '').trim().toLowerCase()];
+      if (!lib) return;
+      if (es.find(y => y.nome === lib.n)) return;
+      tot++;
+      es.push({ nome: lib.n, muscolo: lib.m, serie: parseInt(x.serie, 10) || sch.sets, ripetizioni: String(x.ripetizioni || sch.reps), recupero: String(x.recupero || sch.rest), note: String(x.note || lib.cues[0] || ''), errore: lib.err, indicazioni: lib.cues, foto: lib.f || null });
+    });
+    return { giorno: String(g.giorno || ('Giorno ' + (gi + 1))), focus: String(g.focus || ''), esercizi: es };
+  }).filter(g => g.esercizi.length);
+  if (!tot) throw new Error('Servizio AI: nessun esercizio riconosciuto nella libreria');
+  return { generataIl: today(), schema: String(ai.schema || sch.label) + ' (AI)', riepilogo: String(ai.riepilogo || ''), giorni, conAI: true };
+}
+
 /* ---------- Layout e dimostrazione ---------- */
 const CSS = `*{box-sizing:border-box}body{font-family:system-ui,Arial,sans-serif;margin:0;background:#eaf4ea;color:#152219}
 a{color:#0e7a3d}header{background:linear-gradient(90deg,#0b3d2a,#14663f);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center}header a{color:#bff0cd}
@@ -571,6 +630,7 @@ function trainerClient(c) {
   <div class="card"><h3>Profilo</h3>${clientForm(c, '/trainer/clienti/' + c.id)}</div>
   <div class="card"><h3>Scheda assegnata</h3>
   <form method="post" action="/trainer/clienti/${c.id}/genera"><button>Genera scheda dal profilo</button></form>
+  ${AI_KEY ? '<form method="post" action="/trainer/clienti/${c.id}/genera-ai"><button>Genera scheda con AI</button></form><p style="font-size:.9em;color:#3c5546">La generazione con AI richiede qualche secondo in più e tiene conto anche di focus e limitazioni.</p>' : '<p style="font-size:.9em;color:#3c5546"><strong>AI non configurata:</strong> per generare le schede con l’intelligenza artificiale aggiungi la chiave OPENAI_API_KEY nelle variabili d’ambiente del servizio su Render.</p>'}
   ${p ? planHtml(p, c.sesso, false) : '<p>Nessuna scheda generata.</p>'}
   <h4>Modifica scheda (testo)</h4><form method="post" action="/trainer/clienti/${c.id}/scheda-testo"><label>Testo scheda<textarea name="testo" rows="12">${esc(p && p.testoLibero ? p.testoLibero : planToText(p))}</textarea></label><button class="sec">Salva testo scheda</button></form></div>
   <div class="card"><h3>Allenamenti registrati dal cliente</h3>${logs.length ? logs.map(l => `<p>${esc(l.data)} — ${esc(l.testo)} ${l.carichi ? '· Carichi: ' + esc(l.carichi) : ''}</p>`).join('') : '<p>Nessun allenamento registrato.</p>'}</div>
@@ -633,7 +693,7 @@ const server = http.createServer(async (req, res) => {
       if (pth === '/trainer' && req.method === 'GET') return send(res, 200, trainerHome());
       if (pth === '/trainer/esercizi' && req.method === 'GET') return send(res, 200, exerciseLibrary());
       if (pth === '/trainer/clienti' && req.method === 'POST') { const b = await parseBody(req); const c = Object.assign({ id: id(), codice: code() }, readClientForm(b)); db.clients.push(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
-      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|scheda-testo|messaggio))?$/);
+      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|genera-ai|scheda-testo|messaggio))?$/);
       if (m) {
         const c = db.clients.find(x => x.id === m[1]); if (!c) return send(res, 404, layout('Non trovato', '<div class="card">Cliente non trovato.</div>', 'Trainer'));
         const act = m[3];
@@ -642,6 +702,7 @@ const server = http.createServer(async (req, res) => {
         if (act === 'codice') { c.codice = code(); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'elimina') { db.clients = db.clients.filter(x => x.id !== c.id); delete db.plans[c.id]; db.logs = db.logs.filter(x => x.clientId !== c.id); db.measurements = db.measurements.filter(x => x.clientId !== c.id); db.messages = db.messages.filter(x => x.clientId !== c.id); saveDb(); return redirect(res, '/trainer'); }
         if (act === 'genera') { db.plans[c.id] = generatePlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'genera-ai') { try { const p = await generatePlanAI(c); if (!p) return send(res, 400, layout('AI non configurata', '<div class="card"><h2>AI non configurata</h2><p>Manca la chiave del servizio AI (OPENAI_API_KEY) nelle impostazioni del server su Render.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); db.plans[c.id] = p; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); } catch (e) { return send(res, 502, layout('Generazione AI non riuscita', '<div class="card"><h2>Generazione con AI non riuscita</h2><p>' + esc(e.message || 'Errore del servizio AI') + '</p><p>La scheda precedente non è stata toccata. Puoi riprovare o usare «Genera scheda dal profilo».</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); } }
         if (act === 'scheda-testo') { const b = await parseBody(req); const cur = db.plans[c.id] || generatePlan(c); cur.testoLibero = b.testo || ''; cur.riepilogo = (b.testo || '').split('\n')[0] || cur.riepilogo; db.plans[c.id] = cur; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'messaggio') { const b = await parseBody(req); if (b.testo) db.messages.push({ id: id(), clientId: c.id, da: 'trainer', testo: b.testo, data: today(), letto: true }); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
       }
