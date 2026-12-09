@@ -136,10 +136,16 @@ function generatePlan(c) {
     giorni: planDays
   };
 }
+function emptyPlan(c) {
+  const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
+  const giorni = [];
+  for (let i = 0; i < days; i++) giorni.push({ giorno: 'Giorno ' + (i + 1), focus: 'Da definire', esercizi: [] });
+  return { generataIl: today(), schema: 'Manuale', riepilogo: 'Scheda creata da zero dal trainer per ' + c.nome + ' ' + c.cognome + ': nessun esercizio inserito automaticamente. Componila tu, esercizio per esercizio, con l’editor qui sotto; puoi anche mettere esercizi in superserie e impostare tu serie, ripetizioni e recupero.', giorni };
+}
 function planToText(p) {
   if (!p) return '';
   let t = p.riepilogo + '\n';
-  p.giorni.forEach(d => { t += `\n${d.giorno} (${d.focus})\n`; d.esercizi.forEach(e => { t += `- ${e.nome}: ${e.serie} x ${e.ripetizioni}, recupero ${e.recupero}\n`; }); });
+  p.giorni.forEach(d => { t += `\n${d.giorno} (${d.focus})\n`; d.esercizi.forEach(e => { t += `- ${e.superset ? '[Superserie ' + e.superset + '] ' : ''}${e.nome}: ${e.serie} x ${e.ripetizioni}, recupero ${e.recupero}\n`; }); });
   return t;
 }
 
@@ -541,9 +547,16 @@ function planHtml(p, sex, isClient) {
   let h = `<div class="card"><h3>Scheda — schema ${esc(p.schema || '')}</h3><p>${esc(p.riepilogo || '')}</p></div>`;
   (p.giorni || []).forEach(d => {
     h += `<div class="card"><h4>${esc(d.giorno)} · ${esc(d.focus)}</h4>`;
-    d.esercizi.forEach(e => {
-      h += `<p><strong>${esc(e.nome)}</strong> ${e.tipo ? '<span style="background:#dcefe0;color:#0b3d2a;padding:1px 7px;border-radius:99px;font-size:.75em">' + (e.tipo === 'mono' ? 'Monoarticolare' : 'Multiarticolare') + '</span>' : ''} — ${esc(e.serie)} x ${esc(e.ripetizioni)}, recupero ${esc(e.recupero)}<br><small>${esc(e.note || '')}</small> <button class="sec" data-sex="${esc(sex || 'maschile')}" data-ex='${esc(JSON.stringify(e))}' onclick="openDemo(this)">Dimostrazione</button></p>`;
-    });
+    const rowHtml = e => `<p><strong>${esc(e.nome)}</strong> ${e.tipo ? '<span style="background:#dcefe0;color:#0b3d2a;padding:1px 7px;border-radius:99px;font-size:.75em">' + (e.tipo === 'mono' ? 'Monoarticolare' : 'Multiarticolare') + '</span>' : ''} — ${esc(e.serie)} x ${esc(e.ripetizioni)}, recupero ${esc(e.recupero)}<br><small>${esc(e.note || '')}</small> <button class="sec" data-sex="${esc(sex || 'maschile')}" data-ex='${esc(JSON.stringify(e))}' onclick="openDemo(this)">Dimostrazione</button></p>`;
+    let i2 = 0;
+    while (i2 < d.esercizi.length) {
+      const e2 = d.esercizi[i2];
+      if (e2.superset) {
+        const L = e2.superset; const run = [];
+        while (i2 < d.esercizi.length && d.esercizi[i2].superset === L) { run.push(d.esercizi[i2]); i2++; }
+        h += '<div style="border:2px solid #16a34a;border-radius:10px;padding:10px;margin:10px 0;background:#f2faf3"><p style="margin:0 0 6px"><strong>SUPERSERIE ' + esc(L) + '</strong> — esegui questi esercizi uno dopo l’altro <strong>senza pausa</strong>; recupero ' + esc(run[0].recupero) + ' solo alla fine del giro, poi ripeti.</p>' + run.map(rowHtml).join('') + '</div>';
+      } else { h += rowHtml(e2); i2++; }
+    }
     h += '</div>';
   });
   return h + demoDialog();
@@ -630,19 +643,21 @@ function planEditor(p, c) {
   const groups = { gambe: 'Gambe', spinta: 'Spinta', trazione: 'Trazione', core: 'Core e addome', cardio: 'Cardio' };
   const optTag = e => '<option value="' + esc(e.n) + '">' + esc(e.n) + '</option>';
   const addOptions = Object.keys(groups).map(g => '<optgroup label="' + groups[g] + ' — Multiarticolari">' + EX.filter(e => e.g === g && e.tipo !== 'mono').map(optTag).join('') + '</optgroup><optgroup label="' + groups[g] + ' — Monoarticolari">' + EX.filter(e => e.g === g && e.tipo === 'mono').map(optTag).join('') + '</optgroup>').join('');
-  let h = '<h4>Modifica la scheda a mano (esercizio per esercizio)</h4><p style="font-size:.9em;color:#3c5546">Qui puoi sostituire, togliere o aggiungere esercizi scegliendoli dalla libreria: il cliente vede subito la scheda aggiornata.</p>';
+  let h = '<h4>Modifica la scheda a mano (esercizio per esercizio)</h4><p style="font-size:.9em;color:#3c5546">Qui puoi sostituire, togliere o aggiungere esercizi scegliendoli dalla libreria, impostare tu <strong>serie, ripetizioni e tempo di recupero</strong> di ogni esercizio, e mettere due o più esercizi in <strong>superserie</strong>: assegna loro la stessa lettera (A, B, C…) e il cliente li vedrà raggruppati da eseguire senza pausa. Il cliente vede subito la scheda aggiornata.</p>';
   p.giorni.forEach((d, gi) => {
-    h += '<div style="border:1px solid #cfe0cf;border-radius:10px;padding:10px;margin:10px 0"><strong>' + esc(d.giorno) + ' · ' + esc(d.focus) + '</strong>';
+    h += '<div style="border:1px solid #cfe0cf;border-radius:10px;padding:10px;margin:10px 0"><strong>' + esc(d.giorno) + ' · ' + esc(d.focus) + '</strong>'
+      + '<form method="post" action="/trainer/clienti/' + c.id + '/scheda-giorno" style="margin:6px 0"><input type="hidden" name="giorno" value="' + gi + '"><label style="margin:0">Nome / focus del giorno <input name="focus" value="' + esc(d.focus) + '" style="max-width:260px;display:inline-block"></label> <button class="sec" name="azione" value="focus">Salva nome</button> <button class="sec" name="azione" value="rimuovi-giorno" onclick="return confirm(\'Togliere questo giorno dalla scheda?\')">Togli giorno</button></form>';
     d.esercizi.forEach((e, ei) => {
       const lib = byName[(e.nome || '').toLowerCase()];
       const sameGroup = lib ? EX.filter(x => x.g === lib.g) : EX;
       const mkOpts = list => list.map(x => '<option value="' + esc(x.n) + '"' + (x.n === e.nome ? ' selected' : '') + '>' + esc(x.n) + '</option>').join('');
       const opts = '<optgroup label="Multiarticolari">' + mkOpts(sameGroup.filter(x => x.tipo !== 'mono')) + '</optgroup><optgroup label="Monoarticolari">' + mkOpts(sameGroup.filter(x => x.tipo === 'mono')) + '</optgroup>';
       h += '<div style="margin:8px 0;padding:8px;background:#f4faf4;border-radius:8px"><strong>' + esc(e.nome) + '</strong> — ' + esc(e.serie) + ' x ' + esc(e.ripetizioni)
-        + '<form method="post" action="/trainer/clienti/' + c.id + '/scheda-esercizio" style="margin-top:6px"><input type="hidden" name="giorno" value="' + gi + '"><input type="hidden" name="idx" value="' + ei + '"><label style="margin:0">Sostituisci con <select name="nuovo">' + opts + '</select></label><button class="sec" name="azione" value="sostituisci">Sostituisci</button> <button class="sec" name="azione" value="rimuovi" onclick="return confirm(\'Togliere questo esercizio dalla scheda?\')">Togli esercizio</button></form></div>';
+        + '<form method="post" action="/trainer/clienti/' + c.id + '/scheda-esercizio" style="margin-top:6px"><input type="hidden" name="giorno" value="' + gi + '"><input type="hidden" name="idx" value="' + ei + '"><label style="margin:0">Sostituisci con <select name="nuovo">' + opts + '</select></label><button class="sec" name="azione" value="sostituisci">Sostituisci</button> <button class="sec" name="azione" value="rimuovi" onclick="return confirm(\'Togliere questo esercizio dalla scheda?\')">Togli esercizio</button><br><label style="margin:6px 4px 0 0">Serie <input name="serie" type="number" min="1" max="20" value="' + esc(e.serie) + '" style="width:64px;display:inline-block"></label><label style="margin:6px 4px 0 0">Ripetizioni <input name="ripetizioni" value="' + esc(e.ripetizioni) + '" style="width:90px;display:inline-block"></label><label style="margin:6px 4px 0 0">Recupero <input name="recupero" value="' + esc(e.recupero) + '" style="width:110px;display:inline-block"></label> <button class="sec" name="azione" value="parametri">Salva serie/rip/recupero</button><br><label style="margin:6px 0 0">Superserie <select name="superset"><option value=""' + (!e.superset ? ' selected' : '') + '>— nessuna —</option>' + ['A','B','C','D'].map(L => '<option value="' + L + '"' + (e.superset === L ? ' selected' : '') + '>Superserie ' + L + '</option>').join('') + '</select></label> <button class="sec" name="azione" value="superset">Imposta superserie</button></form></div>';
     });
     h += '<form method="post" action="/trainer/clienti/' + c.id + '/scheda-aggiungi"><input type="hidden" name="giorno" value="' + gi + '"><label>Aggiungi un esercizio a questo giorno <select name="nuovo">' + addOptions + '</select></label><button class="sec">Aggiungi esercizio</button></form></div>';
   });
+  h += '<form method="post" action="/trainer/clienti/' + c.id + '/scheda-giorno" style="margin-top:10px"><label>Aggiungi un giorno vuoto <input name="focus" placeholder="Es. Gambe, Spinta, Total body" style="max-width:260px;display:inline-block"></label> <button class="sec" name="azione" value="aggiungi">Aggiungi giorno</button></form>';
   return h;
 }
 
@@ -658,6 +673,7 @@ function trainerClient(c) {
   <div class="card"><h3>Profilo</h3>${clientForm(c, '/trainer/clienti/' + c.id)}</div>
   <div class="card"><h3>Scheda assegnata</h3>
   <form method="post" action="/trainer/clienti/${c.id}/genera"><button>Genera scheda dal profilo</button></form>
+  <form method="post" action="/trainer/clienti/${c.id}/scheda-vuota" onsubmit="return confirm('Creare una scheda vuota da zero? Sostituisce la scheda attuale: poi la componi tu esercizio per esercizio.')"><button class="sec">Crea scheda da zero (vuota, la compongo io)</button></form>
   ${AI_KEY ? '<form method="post" action="/trainer/clienti/${c.id}/genera-ai"><button>Genera scheda con AI</button></form><p style="font-size:.9em;color:#3c5546">La generazione con AI richiede qualche secondo in più e tiene conto anche di focus e limitazioni.</p>' : '<p style="font-size:.9em;color:#3c5546"><strong>AI non configurata:</strong> per generare le schede con l’intelligenza artificiale aggiungi la chiave OPENAI_API_KEY nelle variabili d’ambiente del servizio su Render.</p>'}
   ${p ? planHtml(p, c.sesso, false) : '<p>Nessuna scheda generata.</p>'}
   ${p ? planEditor(p, c) : ''}
@@ -722,7 +738,7 @@ const server = http.createServer(async (req, res) => {
       if (pth === '/trainer' && req.method === 'GET') return send(res, 200, trainerHome());
       if (pth === '/trainer/esercizi' && req.method === 'GET') return send(res, 200, exerciseLibrary());
       if (pth === '/trainer/clienti' && req.method === 'POST') { const b = await parseBody(req); const c = Object.assign({ id: id(), codice: code() }, readClientForm(b)); db.clients.push(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
-      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|genera-ai|scheda-testo|scheda-esercizio|scheda-aggiungi|messaggio))?$/);
+      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|genera-ai|scheda-testo|scheda-esercizio|scheda-aggiungi|scheda-vuota|scheda-giorno|messaggio))?$/);
       if (m) {
         const c = db.clients.find(x => x.id === m[1]); if (!c) return send(res, 404, layout('Non trovato', '<div class="card">Cliente non trovato.</div>', 'Trainer'));
         const act = m[3];
@@ -732,8 +748,10 @@ const server = http.createServer(async (req, res) => {
         if (act === 'elimina') { db.clients = db.clients.filter(x => x.id !== c.id); delete db.plans[c.id]; db.logs = db.logs.filter(x => x.clientId !== c.id); db.measurements = db.measurements.filter(x => x.clientId !== c.id); db.messages = db.messages.filter(x => x.clientId !== c.id); saveDb(); return redirect(res, '/trainer'); }
         if (act === 'genera') { db.plans[c.id] = generatePlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'genera-ai') { try { const p = await generatePlanAI(c); if (!p) return send(res, 400, layout('AI non configurata', '<div class="card"><h2>AI non configurata</h2><p>Manca la chiave del servizio AI (OPENAI_API_KEY) nelle impostazioni del server su Render.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); db.plans[c.id] = p; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); } catch (e) { return send(res, 502, layout('Generazione AI non riuscita', '<div class="card"><h2>Generazione con AI non riuscita</h2><p>' + esc(e.message || 'Errore del servizio AI') + '</p><p>La scheda precedente non è stata toccata. Puoi riprovare o usare «Genera scheda dal profilo».</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); } }
-        if (act === 'scheda-esercizio') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10), ei = parseInt(b.idx, 10); const day = cur.giorni[gi]; if (day && day.esercizi[ei]) { if (b.azione === 'rimuovi') { day.esercizi.splice(ei, 1); } else { const lib = EX.find(x => x.n === b.nuovo); if (lib) { const old = day.esercizi[ei]; day.esercizi[ei] = { nome: lib.n, muscolo: lib.m, serie: old.serie, ripetizioni: old.ripetizioni, recupero: old.recupero, note: lib.cues[0], errore: lib.err, indicazioni: lib.cues, foto: lib.f || null, tipo: lib.tipo || 'multi' }; } } delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } } return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'scheda-esercizio') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10), ei = parseInt(b.idx, 10); const day = cur.giorni[gi]; if (day && day.esercizi[ei]) { if (b.azione === 'rimuovi') { day.esercizi.splice(ei, 1); } else if (b.azione === 'superset') { if (['A','B','C','D'].includes(b.superset)) day.esercizi[ei].superset = b.superset; else delete day.esercizi[ei].superset; } else if (b.azione === 'parametri') { const sv = parseInt(b.serie, 10); if (sv >= 1 && sv <= 20) day.esercizi[ei].serie = sv; if ((b.ripetizioni || '').trim()) day.esercizi[ei].ripetizioni = b.ripetizioni.trim().slice(0, 30); if ((b.recupero || '').trim()) day.esercizi[ei].recupero = b.recupero.trim().slice(0, 30); } else { const lib = EX.find(x => x.n === b.nuovo); if (lib) { const old = day.esercizi[ei]; day.esercizi[ei] = { nome: lib.n, muscolo: lib.m, serie: old.serie, ripetizioni: old.ripetizioni, recupero: old.recupero, note: lib.cues[0], errore: lib.err, indicazioni: lib.cues, foto: lib.f || null, tipo: lib.tipo || 'multi', superset: old.superset || null }; } } delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } } return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'scheda-aggiungi') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10); const day = cur.giorni[gi]; const lib = EX.find(x => x.n === b.nuovo); if (day && lib && !day.esercizi.find(x => x.nome === lib.n)) { const sch2 = schemeFor({ forza: num(c.forza, 0), ipertrofia: num(c.ipertrofia, 50), definizione: num(c.definizione, 0) }); day.esercizi.push({ nome: lib.n, muscolo: lib.m, serie: sch2.sets, ripetizioni: sch2.reps, recupero: sch2.rest, note: lib.cues[0], errore: lib.err, indicazioni: lib.cues, foto: lib.f || null, tipo: lib.tipo || 'multi' }); delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } } return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'scheda-vuota') { db.plans[c.id] = emptyPlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'scheda-giorno') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10); if (b.azione === 'aggiungi') { cur.giorni.push({ giorno: 'Giorno ' + (cur.giorni.length + 1), focus: (b.focus || '').trim() || 'Da definire', esercizi: [] }); } else if (cur.giorni[gi]) { if (b.azione === 'focus') { cur.giorni[gi].focus = (b.focus || '').trim() || cur.giorni[gi].focus; } else if (b.azione === 'rimuovi-giorno') { cur.giorni.splice(gi, 1); cur.giorni.forEach((d2, i2) => { d2.giorno = 'Giorno ' + (i2 + 1); }); } } delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'scheda-testo') { const b = await parseBody(req); const cur = db.plans[c.id] || generatePlan(c); cur.testoLibero = b.testo || ''; cur.riepilogo = (b.testo || '').split('\n')[0] || cur.riepilogo; db.plans[c.id] = cur; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'messaggio') { const b = await parseBody(req); if (b.testo) db.messages.push({ id: id(), clientId: c.id, da: 'trainer', testo: b.testo, data: today(), letto: true }); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
       }
