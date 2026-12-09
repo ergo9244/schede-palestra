@@ -74,7 +74,8 @@ const EX = [
   { n: 'Circuito a corpo libero', m: 'Tutto il corpo', g: 'cardio', eq: 'casa', lv: 1, cues: ['Tecnica pulita anche da stanco', 'Recuperi brevi e regolari', 'Ritmo sostenibile'], err: 'Sacrificare la tecnica per la velocit\u00e0' },
 ];
 const EQ_LEVEL = { 'casa': 0, 'bilanciere-manubri': 1, 'completa': 2 };
-try { EX.forEach(e => { e.orig = 1; }); const EXTRA = require('./exercises_db.json'); EXTRA.forEach(e => EX.push(e)); console.log('Esercizi in libreria: ' + EX.length); } catch (err) { console.error('Caricamento esercizi extra fallito', err); }
+const TIPO_ORIG = { 'Leg curl sdraiato': 'mono', 'Calf raise in piedi': 'mono', 'Alzate laterali': 'mono', 'French press': 'mono', 'Curl con bilanciere': 'mono', 'Curl con manubri alternato': 'mono', 'Plank': 'mono', 'Crunch': 'mono' };
+try { EX.forEach(e => { e.orig = 1; e.tipo = TIPO_ORIG[e.n] || 'multi'; }); const EXTRA = require('./exercises_db.json'); EXTRA.forEach(e => EX.push(e)); console.log('Esercizi in libreria: ' + EX.length); } catch (err) { console.error('Caricamento esercizi extra fallito', err); }
 function eqOk(ex, att) { return EQ_LEVEL[ex.eq] <= (EQ_LEVEL[att] != null ? EQ_LEVEL[att] : 2); }
 
 /* ---------- Generazione scheda ---------- */
@@ -120,7 +121,7 @@ function generatePlan(c) {
       for (const e of rotated) { if (picks.length >= need) break; if (!picks.find(x => x.n === e.n)) picks.push(e); }
       for (const e of fond) { if (picks.length >= need) break; if (!picks.find(x => x.n === e.n)) picks.push(e); }
       picks
-        .forEach(e => { if (!exs.find(x => x.nome === e.n)) exs.push({ nome: e.n, muscolo: e.m, serie: sch.sets, ripetizioni: sch.reps, recupero: sch.rest, note: e.cues[0], errore: e.err, indicazioni: e.cues, foto: e.f || null }); });
+        .forEach(e => { if (!exs.find(x => x.nome === e.n)) exs.push({ nome: e.n, muscolo: e.m, serie: sch.sets, ripetizioni: sch.reps, recupero: sch.rest, note: e.cues[0], errore: e.err, indicazioni: e.cues, foto: e.f || null, tipo: e.tipo || 'multi' }); });
     });
     if (mix.definizione >= 40) {
       const cardio = EX.find(e => e.g === 'cardio' && eqOk(e, c.attrezzatura));
@@ -193,7 +194,7 @@ async function generatePlanAI(c) {
       if (!lib) return;
       if (es.find(y => y.nome === lib.n)) return;
       tot++;
-      es.push({ nome: lib.n, muscolo: lib.m, serie: parseInt(x.serie, 10) || sch.sets, ripetizioni: String(x.ripetizioni || sch.reps), recupero: String(x.recupero || sch.rest), note: String(x.note || lib.cues[0] || ''), errore: lib.err, indicazioni: lib.cues, foto: lib.f || null });
+      es.push({ nome: lib.n, muscolo: lib.m, serie: parseInt(x.serie, 10) || sch.sets, ripetizioni: String(x.ripetizioni || sch.reps), recupero: String(x.recupero || sch.rest), note: String(x.note || lib.cues[0] || ''), errore: lib.err, indicazioni: lib.cues, foto: lib.f || null, tipo: lib.tipo || 'multi' });
     });
     return { giorno: String(g.giorno || ('Giorno ' + (gi + 1))), focus: String(g.focus || ''), esercizi: es };
   }).filter(g => g.esercizi.length);
@@ -541,7 +542,7 @@ function planHtml(p, sex, isClient) {
   (p.giorni || []).forEach(d => {
     h += `<div class="card"><h4>${esc(d.giorno)} · ${esc(d.focus)}</h4>`;
     d.esercizi.forEach(e => {
-      h += `<p><strong>${esc(e.nome)}</strong> — ${esc(e.serie)} x ${esc(e.ripetizioni)}, recupero ${esc(e.recupero)}<br><small>${esc(e.note || '')}</small> <button class="sec" data-sex="${esc(sex || 'maschile')}" data-ex='${esc(JSON.stringify(e))}' onclick="openDemo(this)">Dimostrazione</button></p>`;
+      h += `<p><strong>${esc(e.nome)}</strong> ${e.tipo ? '<span style="background:#dcefe0;color:#0b3d2a;padding:1px 7px;border-radius:99px;font-size:.75em">' + (e.tipo === 'mono' ? 'Monoarticolare' : 'Multiarticolare') + '</span>' : ''} — ${esc(e.serie)} x ${esc(e.ripetizioni)}, recupero ${esc(e.recupero)}<br><small>${esc(e.note || '')}</small> <button class="sec" data-sex="${esc(sex || 'maschile')}" data-ex='${esc(JSON.stringify(e))}' onclick="openDemo(this)">Dimostrazione</button></p>`;
     });
     h += '</div>';
   });
@@ -627,14 +628,16 @@ function planEditor(p, c) {
   if (!p || !p.giorni) return '';
   const byName = {}; EX.forEach(e => { byName[e.n.toLowerCase()] = e; });
   const groups = { gambe: 'Gambe', spinta: 'Spinta', trazione: 'Trazione', core: 'Core e addome', cardio: 'Cardio' };
-  const addOptions = Object.keys(groups).map(g => '<optgroup label="' + groups[g] + '">' + EX.filter(e => e.g === g).map(e => '<option value="' + esc(e.n) + '">' + esc(e.n) + '</option>').join('') + '</optgroup>').join('');
+  const optTag = e => '<option value="' + esc(e.n) + '">' + esc(e.n) + '</option>';
+  const addOptions = Object.keys(groups).map(g => '<optgroup label="' + groups[g] + ' — Multiarticolari">' + EX.filter(e => e.g === g && e.tipo !== 'mono').map(optTag).join('') + '</optgroup><optgroup label="' + groups[g] + ' — Monoarticolari">' + EX.filter(e => e.g === g && e.tipo === 'mono').map(optTag).join('') + '</optgroup>').join('');
   let h = '<h4>Modifica la scheda a mano (esercizio per esercizio)</h4><p style="font-size:.9em;color:#3c5546">Qui puoi sostituire, togliere o aggiungere esercizi scegliendoli dalla libreria: il cliente vede subito la scheda aggiornata.</p>';
   p.giorni.forEach((d, gi) => {
     h += '<div style="border:1px solid #cfe0cf;border-radius:10px;padding:10px;margin:10px 0"><strong>' + esc(d.giorno) + ' · ' + esc(d.focus) + '</strong>';
     d.esercizi.forEach((e, ei) => {
       const lib = byName[(e.nome || '').toLowerCase()];
       const sameGroup = lib ? EX.filter(x => x.g === lib.g) : EX;
-      const opts = sameGroup.map(x => '<option value="' + esc(x.n) + '"' + (x.n === e.nome ? ' selected' : '') + '>' + esc(x.n) + '</option>').join('');
+      const mkOpts = list => list.map(x => '<option value="' + esc(x.n) + '"' + (x.n === e.nome ? ' selected' : '') + '>' + esc(x.n) + '</option>').join('');
+      const opts = '<optgroup label="Multiarticolari">' + mkOpts(sameGroup.filter(x => x.tipo !== 'mono')) + '</optgroup><optgroup label="Monoarticolari">' + mkOpts(sameGroup.filter(x => x.tipo === 'mono')) + '</optgroup>';
       h += '<div style="margin:8px 0;padding:8px;background:#f4faf4;border-radius:8px"><strong>' + esc(e.nome) + '</strong> — ' + esc(e.serie) + ' x ' + esc(e.ripetizioni)
         + '<form method="post" action="/trainer/clienti/' + c.id + '/scheda-esercizio" style="margin-top:6px"><input type="hidden" name="giorno" value="' + gi + '"><input type="hidden" name="idx" value="' + ei + '"><label style="margin:0">Sostituisci con <select name="nuovo">' + opts + '</select></label><button class="sec" name="azione" value="sostituisci">Sostituisci</button> <button class="sec" name="azione" value="rimuovi" onclick="return confirm(\'Togliere questo esercizio dalla scheda?\')">Togli esercizio</button></form></div>';
     });
@@ -668,18 +671,18 @@ function trainerClient(c) {
 function exerciseLibrary() {
   const GL = { gambe: 'Gambe', spinta: 'Spinta — petto, spalle, tricipiti', trazione: 'Trazione — schiena e bicipiti', core: 'Core e addome', cardio: 'Cardio' };
   let h = '<p><a href="/trainer">&larr; Pannello trainer</a></p><div class="card"><h2>Libreria esercizi (' + EX.length + ')</h2>'
-    + '<label>Cerca un esercizio<input id="cerca" placeholder="Es. squat, cable, plank..." oninput="filterEx()"></label></div>';
+    + '<label>Cerca un esercizio<input id="cerca" placeholder="Es. squat, cavi, plank..." oninput="filterEx()"></label><label>Tipo <select id="filtro-tipo" onchange="filterEx()"><option value="">Tutti</option><option value="multi">Solo multiarticolari</option><option value="mono">Solo monoarticolari</option></select></label></div>';
   Object.keys(GL).forEach(g => {
     const list = EX.filter(e => e.g === g);
     if (!list.length) return;
     h += '<div class="card"><h3>' + GL[g] + ' (' + list.length + ')</h3>';
     list.forEach(e => {
       const ex = { nome: e.n, muscolo: e.m, indicazioni: e.cues, errore: e.err, foto: e.f || null };
-      h += '<p class="exrow" data-s="' + esc((e.n + ' ' + e.m).toLowerCase()) + '"><strong>' + esc(e.n) + '</strong> — ' + esc(e.m) + ' <button class="sec" data-sex="maschile" data-ex=\'' + esc(JSON.stringify(ex)) + '\' onclick="openDemo(this)">Dimostrazione</button></p>';
+      h += '<p class="exrow" data-t="' + (e.tipo || 'multi') + '" data-s="' + esc((e.n + ' ' + e.m).toLowerCase()) + '"><strong>' + esc(e.n) + '</strong> — ' + esc(e.m) + ' <span style="background:#dcefe0;color:#0b3d2a;padding:1px 7px;border-radius:99px;font-size:.75em">' + (e.tipo === 'mono' ? 'Monoarticolare' : 'Multiarticolare') + '</span> <button class="sec" data-sex="maschile" data-ex=\'' + esc(JSON.stringify(ex)) + '\' onclick="openDemo(this)">Dimostrazione</button></p>';
     });
     h += '</div>';
   });
-  h += '<script>function filterEx(){var q=document.getElementById(\'cerca\').value.toLowerCase();document.querySelectorAll(\'.exrow\').forEach(function(r){r.style.display=r.getAttribute(\'data-s\').indexOf(q)>=0?\'\':\'none\';});}</' + 'script>';
+  h += '<script>function filterEx(){var q=document.getElementById(\'cerca\').value.toLowerCase();var t=document.getElementById(\'filtro-tipo\').value;document.querySelectorAll(\'.exrow\').forEach(function(r){r.style.display=(r.getAttribute(\'data-s\').indexOf(q)>=0 && (!t || r.getAttribute(\'data-t\')===t))?\'\':\'none\';});}</' + 'script>';
   return layout('Libreria esercizi', h + demoDialog(), 'Trainer');
 }
 function clientHome(c) {
@@ -729,8 +732,8 @@ const server = http.createServer(async (req, res) => {
         if (act === 'elimina') { db.clients = db.clients.filter(x => x.id !== c.id); delete db.plans[c.id]; db.logs = db.logs.filter(x => x.clientId !== c.id); db.measurements = db.measurements.filter(x => x.clientId !== c.id); db.messages = db.messages.filter(x => x.clientId !== c.id); saveDb(); return redirect(res, '/trainer'); }
         if (act === 'genera') { db.plans[c.id] = generatePlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'genera-ai') { try { const p = await generatePlanAI(c); if (!p) return send(res, 400, layout('AI non configurata', '<div class="card"><h2>AI non configurata</h2><p>Manca la chiave del servizio AI (OPENAI_API_KEY) nelle impostazioni del server su Render.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); db.plans[c.id] = p; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); } catch (e) { return send(res, 502, layout('Generazione AI non riuscita', '<div class="card"><h2>Generazione con AI non riuscita</h2><p>' + esc(e.message || 'Errore del servizio AI') + '</p><p>La scheda precedente non è stata toccata. Puoi riprovare o usare «Genera scheda dal profilo».</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); } }
-        if (act === 'scheda-esercizio') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10), ei = parseInt(b.idx, 10); const day = cur.giorni[gi]; if (day && day.esercizi[ei]) { if (b.azione === 'rimuovi') { day.esercizi.splice(ei, 1); } else { const lib = EX.find(x => x.n === b.nuovo); if (lib) { const old = day.esercizi[ei]; day.esercizi[ei] = { nome: lib.n, muscolo: lib.m, serie: old.serie, ripetizioni: old.ripetizioni, recupero: old.recupero, note: lib.cues[0], errore: lib.err, indicazioni: lib.cues, foto: lib.f || null }; } } delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } } return redirect(res, '/trainer/clienti/' + c.id); }
-        if (act === 'scheda-aggiungi') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10); const day = cur.giorni[gi]; const lib = EX.find(x => x.n === b.nuovo); if (day && lib && !day.esercizi.find(x => x.nome === lib.n)) { const sch2 = schemeFor({ forza: num(c.forza, 0), ipertrofia: num(c.ipertrofia, 50), definizione: num(c.definizione, 0) }); day.esercizi.push({ nome: lib.n, muscolo: lib.m, serie: sch2.sets, ripetizioni: sch2.reps, recupero: sch2.rest, note: lib.cues[0], errore: lib.err, indicazioni: lib.cues, foto: lib.f || null }); delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } } return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'scheda-esercizio') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10), ei = parseInt(b.idx, 10); const day = cur.giorni[gi]; if (day && day.esercizi[ei]) { if (b.azione === 'rimuovi') { day.esercizi.splice(ei, 1); } else { const lib = EX.find(x => x.n === b.nuovo); if (lib) { const old = day.esercizi[ei]; day.esercizi[ei] = { nome: lib.n, muscolo: lib.m, serie: old.serie, ripetizioni: old.ripetizioni, recupero: old.recupero, note: lib.cues[0], errore: lib.err, indicazioni: lib.cues, foto: lib.f || null, tipo: lib.tipo || 'multi' }; } } delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } } return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'scheda-aggiungi') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10); const day = cur.giorni[gi]; const lib = EX.find(x => x.n === b.nuovo); if (day && lib && !day.esercizi.find(x => x.nome === lib.n)) { const sch2 = schemeFor({ forza: num(c.forza, 0), ipertrofia: num(c.ipertrofia, 50), definizione: num(c.definizione, 0) }); day.esercizi.push({ nome: lib.n, muscolo: lib.m, serie: sch2.sets, ripetizioni: sch2.reps, recupero: sch2.rest, note: lib.cues[0], errore: lib.err, indicazioni: lib.cues, foto: lib.f || null, tipo: lib.tipo || 'multi' }); delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } } return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'scheda-testo') { const b = await parseBody(req); const cur = db.plans[c.id] || generatePlan(c); cur.testoLibero = b.testo || ''; cur.riepilogo = (b.testo || '').split('\n')[0] || cur.riepilogo; db.plans[c.id] = cur; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'messaggio') { const b = await parseBody(req); if (b.testo) db.messages.push({ id: id(), clientId: c.id, da: 'trainer', testo: b.testo, data: today(), letto: true }); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
       }
