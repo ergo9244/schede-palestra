@@ -74,6 +74,7 @@ const EX = [
   { n: 'Circuito a corpo libero', m: 'Tutto il corpo', g: 'cardio', eq: 'casa', lv: 1, cues: ['Tecnica pulita anche da stanco', 'Recuperi brevi e regolari', 'Ritmo sostenibile'], err: 'Sacrificare la tecnica per la velocit\u00e0' },
 ];
 const EQ_LEVEL = { 'casa': 0, 'bilanciere-manubri': 1, 'completa': 2 };
+try { EX.forEach(e => { e.orig = 1; }); const EXTRA = require('./exercises_db.json'); EXTRA.forEach(e => EX.push(e)); console.log('Esercizi in libreria: ' + EX.length); } catch (err) { console.error('Caricamento esercizi extra fallito', err); }
 function eqOk(ex, att) { return EQ_LEVEL[ex.eq] <= (EQ_LEVEL[att] != null ? EQ_LEVEL[att] : 2); }
 
 /* ---------- Generazione scheda ---------- */
@@ -100,12 +101,25 @@ function generatePlan(c) {
     const groups = splits[d % splits.length];
     const exs = [];
     groups.forEach(g => {
-      EX.filter(e => e.g === g && eqOk(e, c.attrezzatura) && e.lv <= expLv + 1).slice(0, g === 'core' || g === 'cardio' ? 1 : 3)
-        .forEach(e => { if (!exs.find(x => x.nome === e.n)) exs.push({ nome: e.n, muscolo: e.m, serie: sch.sets, ripetizioni: sch.reps, recupero: sch.rest, note: e.cues[0], errore: e.err, indicazioni: e.cues }); });
+      const cand = EX.filter(e => e.g === g && eqOk(e, c.attrezzatura) && e.lv <= expLv + 1);
+      if (!cand.length) return;
+      let seed = 0; const sk = (c.nome || '') + (c.cognome || '') + d + g;
+      for (let i = 0; i < sk.length; i++) seed = (seed * 31 + sk.charCodeAt(i)) >>> 0;
+      const need = g === 'core' || g === 'cardio' ? 1 : 3;
+      const fond = cand.filter(e => e.orig);
+      const others = cand.filter(e => !e.orig);
+      const off = others.length ? seed % others.length : 0;
+      const rotated = others.slice(off).concat(others.slice(0, off));
+      const picks = [];
+      if (fond.length) picks.push(fond[seed % fond.length]);
+      for (const e of rotated) { if (picks.length >= need) break; if (!picks.find(x => x.n === e.n)) picks.push(e); }
+      for (const e of fond) { if (picks.length >= need) break; if (!picks.find(x => x.n === e.n)) picks.push(e); }
+      picks
+        .forEach(e => { if (!exs.find(x => x.nome === e.n)) exs.push({ nome: e.n, muscolo: e.m, serie: sch.sets, ripetizioni: sch.reps, recupero: sch.rest, note: e.cues[0], errore: e.err, indicazioni: e.cues, foto: e.f || null }); });
     });
     if (mix.definizione >= 40) {
       const cardio = EX.find(e => e.g === 'cardio' && eqOk(e, c.attrezzatura));
-      if (cardio && !exs.find(x => x.nome === cardio.n)) exs.push({ nome: cardio.n + ' (finisher 10 min)', muscolo: cardio.m, serie: 1, ripetizioni: '10 min', recupero: '-', note: cardio.cues[0], errore: cardio.err, indicazioni: cardio.cues });
+      if (cardio && !exs.find(x => x.nome === cardio.n)) exs.push({ nome: cardio.n + ' (finisher 10 min)', muscolo: cardio.m, serie: 1, ripetizioni: '10 min', recupero: '-', note: cardio.cues[0], errore: cardio.err, indicazioni: cardio.cues, foto: cardio.f || null });
     }
     planDays.push({ giorno: 'Giorno ' + (d + 1), focus: groups.join(' + '), esercizi: exs.slice(0, perDay + 2) });
   }
@@ -329,7 +343,8 @@ function openDemo(btn){
 }
 var PHOTO_BASE='https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/';
 var PHOTO={'Squat con bilanciere':'Barbell_Squat','Stacco da terra':'Barbell_Deadlift','Affondi camminati':'Barbell_Walking_Lunge','Leg press':'Leg_Press','Hip thrust':'Barbell_Hip_Thrust','Leg curl sdraiato':'Lying_Leg_Curls','Calf raise in piedi':'Standing_Calf_Raises','Panca piana con bilanciere':'Barbell_Bench_Press_-_Medium_Grip','Distensioni su panca con manubri':'Dumbbell_Bench_Press','Military press':'Barbell_Shoulder_Press','Alzate laterali':'Side_Lateral_Raise','French press':'EZ-Bar_Skullcrusher','Push-up':'Pushups','Trazioni alla sbarra':'Pullups','Lat machine avanti':'Wide-Grip_Lat_Pulldown','Rematore con bilanciere':'Bent_Over_Barbell_Row','Rematore con manubrio':'One-Arm_Dumbbell_Row','Curl con bilanciere':'Barbell_Curl','Curl con manubri alternato':'Dumbbell_Bicep_Curl','Plank':'Plank','Crunch':'Crunches','Cyclette / Bike':'Bicycling_Stationary','Camminata in salita su treadmill':'Walking_Treadmill','Circuito a corpo libero':'Bodyweight_Squat'};
-function photoSlug(name){
+function photoSlug(name, foto){
+  if(foto) return foto;
   if(PHOTO[name]) return PHOTO[name];
   for(var k in PHOTO){ if(name.indexOf(k)===0) return PHOTO[k]; }
   return null;
@@ -389,7 +404,7 @@ function openDemo(btn){
   stopPhoto(); if(animId){cancelAnimationFrame(animId);animId=null;}
   var fig=document.getElementById('demo-fig');
   var box=document.getElementById('demo-photos');
-  var slug=photoSlug(ex.nome);
+  var slug=photoSlug(ex.nome, ex.foto);
   photoMode=!!slug;
   if(slug&&box){
     var img0=document.getElementById('demo-img0'), img1=document.getElementById('demo-img1');
@@ -484,6 +499,7 @@ function trainerHome() {
   let rows = db.clients.map(c => `<tr><td>${esc(c.nome)} ${esc(c.cognome)}</td><td>${esc(c.sesso)}</td><td>${esc(c.massaAttuale)}% → ${esc(c.massaObiettivo)}%</td><td><code>${esc(c.codice)}</code></td><td>${db.plans[c.id] ? 'Sì' : 'No'}</td><td><a href="/trainer/clienti/${c.id}">Apri</a></td></tr>`).join('');
   return layout('Pannello trainer', `<div class="card"><h2>I tuoi clienti ${unread ? `<span class="badge">${unread} messaggi da leggere</span>` : ''}</h2>
   ${db.clients.length ? `<table><tr><th>Cliente</th><th>Sesso</th><th>Massa grassa</th><th>Codice invito</th><th>Scheda</th><th></th></tr>${rows}</table>` : '<p>Nessun cliente ancora. Creane uno qui sotto.</p>'}</div>
+  <div class="card"><h3>Libreria esercizi</h3><p>Nella libreria ci sono <strong>${EX.length} esercizi</strong> con dimostrazione fotografica: bilanciere, manubri, cavi, macchinari, corpo libero e isometrici. Da lì puoi vedere l’esecuzione di ognuno.</p><p><a class="btn sec" href="/trainer/esercizi">Apri la libreria esercizi</a></p></div>
   <div class="card"><h3>Nuovo cliente</h3>${clientForm(null, '/trainer/clienti')}</div>`, 'Trainer');
 }
 function trainerClient(c) {
@@ -504,6 +520,24 @@ function trainerClient(c) {
   <div class="card"><h3>Misure del cliente</h3>${meas.length ? meas.map(m => `<p>${esc(m.data)} — Peso: ${esc(m.peso)} kg · Massa grassa: ${esc(m.massa)}%</p>`).join('') : '<p>Nessuna misura registrata.</p>'}</div>
   <div class="card"><h3>Messaggi</h3>${msgs.length ? msgs.map(m => `<p><strong>${m.da === 'cliente' ? 'Cliente' : 'Trainer'}:</strong> ${esc(m.testo)} <small>(${esc(m.data)})</small></p>`).join('') : '<p>Nessun messaggio.</p>'}
   <form method="post" action="/trainer/clienti/${c.id}/messaggio"><label>Rispondi al cliente<textarea name="testo" required rows="3"></textarea></label><button>Invia risposta</button></form></div>`, 'Trainer');
+}
+
+function exerciseLibrary() {
+  const GL = { gambe: 'Gambe', spinta: 'Spinta — petto, spalle, tricipiti', trazione: 'Trazione — schiena e bicipiti', core: 'Core e addome', cardio: 'Cardio' };
+  let h = '<p><a href="/trainer">&larr; Pannello trainer</a></p><div class="card"><h2>Libreria esercizi (' + EX.length + ')</h2>'
+    + '<label>Cerca un esercizio<input id="cerca" placeholder="Es. squat, cable, plank..." oninput="filterEx()"></label></div>';
+  Object.keys(GL).forEach(g => {
+    const list = EX.filter(e => e.g === g);
+    if (!list.length) return;
+    h += '<div class="card"><h3>' + GL[g] + ' (' + list.length + ')</h3>';
+    list.forEach(e => {
+      const ex = { nome: e.n, muscolo: e.m, indicazioni: e.cues, errore: e.err, foto: e.f || null };
+      h += '<p class="exrow" data-s="' + esc((e.n + ' ' + e.m).toLowerCase()) + '"><strong>' + esc(e.n) + '</strong> — ' + esc(e.m) + ' <button class="sec" data-sex="maschile" data-ex=\'' + esc(JSON.stringify(ex)) + '\' onclick="openDemo(this)">Dimostrazione</button></p>';
+    });
+    h += '</div>';
+  });
+  h += '<script>function filterEx(){var q=document.getElementById(\'cerca\').value.toLowerCase();document.querySelectorAll(\'.exrow\').forEach(function(r){r.style.display=r.getAttribute(\'data-s\').indexOf(q)>=0?\'\':\'none\';});}</' + 'script>';
+  return layout('Libreria esercizi', h + demoDialog(), 'Trainer');
 }
 function clientHome(c) {
   const p = db.plans[c.id];
@@ -540,6 +574,7 @@ const server = http.createServer(async (req, res) => {
     if (pth.startsWith('/trainer')) {
       if (!s || s.role !== 'trainer') return redirect(res, '/login');
       if (pth === '/trainer' && req.method === 'GET') return send(res, 200, trainerHome());
+      if (pth === '/trainer/esercizi' && req.method === 'GET') return send(res, 200, exerciseLibrary());
       if (pth === '/trainer/clienti' && req.method === 'POST') { const b = await parseBody(req); const c = Object.assign({ id: id(), codice: code() }, readClientForm(b)); db.clients.push(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
       const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|scheda-testo|messaggio))?$/);
       if (m) {
