@@ -138,16 +138,21 @@ function planToText(p) {
 }
 
 /* ---------- Layout e dimostrazione ---------- */
-const CSS = `*{box-sizing:border-box}body{font-family:system-ui,Arial,sans-serif;margin:0;background:#111418;color:#f2f2f2}
-a{color:#ff8c42}header{background:#1b2027;padding:14px 18px;display:flex;justify-content:space-between;align-items:center}
-main{max-width:960px;margin:0 auto;padding:18px} .card{background:#1b2027;border:1px solid #2c333d;border-radius:12px;padding:16px;margin:12px 0}
-input,select,textarea{width:100%;padding:10px;margin:4px 0 12px;border-radius:8px;border:1px solid #444;background:#0f1216;color:#fff}
-label{font-size:.9em;color:#c9d1d9}button,.btn{background:#ff8c42;color:#16181c;border:0;padding:10px 16px;border-radius:8px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
-button.sec,.btn.sec{background:#2c333d;color:#fff} .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.row{grid-template-columns:1fr}}
-.err{color:#ff7b72}.ok{color:#7ee787}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #2c333d;text-align:left}
-dialog{background:#1b2027;color:#fff;border:1px solid #444;border-radius:12px;max-width:520px;width:92%}.badge{background:#7a2d12;color:#ffb37e;padding:2px 8px;border-radius:99px;font-size:.8em}dialog#demo{background:#ffffff;color:#16181c;border:0}dialog#demo .badge{background:#e5482e;color:#fff}dialog#demo .num{background:#e5482e;color:#fff;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex:none}dialog#demo select{background:#fff;color:#16181c;border-color:#bbb}dialog#demo label{color:#444}`;
+const CSS = `*{box-sizing:border-box}body{font-family:system-ui,Arial,sans-serif;margin:0;background:#eaf4ea;color:#152219}
+a{color:#0e7a3d}header{background:linear-gradient(90deg,#0b3d2a,#14663f);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center}header a{color:#bff0cd}
+main{max-width:960px;margin:0 auto;padding:18px} .card{background:#ffffff;border:1px solid #cfe0cf;border-radius:12px;padding:16px;margin:12px 0;box-shadow:0 2px 10px rgba(11,61,42,.08)}
+input,select,textarea{width:100%;padding:10px;margin:4px 0 12px;border-radius:8px;border:1px solid #a9c6a9;background:#fff;color:#152219}
+label{font-size:.9em;color:#3c5546}button,.btn{background:#16a34a;color:#fff;border:0;padding:10px 16px;border-radius:8px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
+button.sec,.btn.sec{background:#dcefe0;color:#0b3d2a} .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.row{grid-template-columns:1fr}}
+.err{color:#c62828}.ok{color:#0e7a3d}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #d8e6d8;text-align:left}
+dialog{background:#ffffff;color:#152219;border:1px solid #a9c6a9;border-radius:12px;max-width:560px;width:92%}.badge{background:#e5482e;color:#fff;padding:2px 8px;border-radius:99px;font-size:.8em}
+.sexcard{display:block;border:2px solid #cfe0cf;border-radius:12px;padding:8px;text-align:center;cursor:pointer;background:#f4faf4;font-weight:700;color:#0b3d2a}.sexcard img{width:100%;height:150px;object-fit:cover;object-position:top;border-radius:8px;display:block}.sexcard input{width:auto;margin:8px 4px 0}.sexcard:has(input:checked){border-color:#16a34a;background:#e6f6ea}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hero figure{margin:0}.hero img{width:100%;height:320px;object-fit:cover;object-position:top;border-radius:12px;display:block}.hero figcaption{text-align:center;font-weight:700;color:#0b3d2a;margin-top:6px}@media(max-width:640px){.hero img{height:220px}}
+dialog#demo .num{background:#e5482e;color:#fff;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex:none}dialog#demo label{color:#444}`;
+const FOTO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/uomo.jpg';
+const FOTO_DONNA = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/donna.jpg';
 function layout(title, body, who) {
-  return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} — Schede Palestra</title><style>${CSS}</style></head><body><header><strong>🏋️ Schede Palestra — Trainer &amp; Clienti</strong><span>${who ? esc(who) + ' · <a href="/logout">Esci</a>' : '<a href="/privacy">Privacy</a>'}</span></header><main>${body}</main><script>${DEMO_JS}</script></body></html>`;
+  return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} — Ergys Mjeda Trainer&amp;Clienti</title><style>${CSS}</style></head><body><header><strong>🏋️ Ergys Mjeda — Trainer&amp;Clienti</strong><span>${who ? esc(who) + ' · <a href="/logout">Esci</a>' : '<a href="/privacy">Privacy</a>'}</span></header><main>${body}</main><script>${DEMO_JS}</script></body></html>`;
 }
 const DEMO_JS = `
 function mk(a){return {H:a[0],N:a[1],S:a[2],E:a[3],W:a[4],P:a[5],K:a[6],A:a[7],E2:a[8],W2:a[9],K2:a[10],A2:a[11]};}
@@ -480,7 +485,13 @@ function planHtml(p, sex, isClient) {
 
 /* ---------- Pagine ---------- */
 function homePage() {
-  return layout('Benvenuto', `<div class="card"><h2>Area trainer e area clienti</h2>
+  return layout('Benvenuto', `<div class="card"><h1 style="color:#0b3d2a;margin-top:0">Ergys Mjeda Trainer&amp;Clienti</h1>
+  <p>Schede personalizzate, dimostrazioni fotografiche degli esercizi e contatto diretto con il tuo trainer — per lui e per lei.</p>
+  <div class="hero">
+    <figure><img src="${FOTO_UOMO}" alt="Atleta uomo in palestra"><figcaption>Per lui — forza, massa, definizione</figcaption></figure>
+    <figure><img src="${FOTO_DONNA}" alt="Atleta donna in palestra"><figcaption>Per lei — forza, tono, definizione</figcaption></figure>
+  </div></div>
+  <div class="card"><h2>Area trainer e area clienti</h2>
   <p>Sei il trainer? <a class="btn" href="/login">Entra come trainer</a></p>
   <p>Sei un cliente seguito dal trainer? <a class="btn sec" href="/cliente">Entra con il tuo codice invito</a></p>
   <p><a href="/privacy">Informativa privacy (bozza)</a></p></div>`, '');
@@ -507,7 +518,7 @@ function clientForm(c, action) {
   return `<form method="post" action="${action}">
   <div class="row"><div><label>Nome<input name="nome" required value="${v('nome')}"></label></div><div><label>Cognome<input name="cognome" required value="${v('cognome')}"></label></div></div>
   <div class="row"><div><label>Età<input name="eta" type="number" min="10" max="100" value="${v('eta')}"></label></div>
-  <div><label>Sesso<select name="sesso"><option value="maschile" ${c.sesso === 'maschile' ? 'selected' : ''}>Maschile</option><option value="femminile" ${c.sesso === 'femminile' ? 'selected' : ''}>Femminile</option></select></label></div></div>
+  <div><span style="font-size:.9em;color:#3c5546">Sesso — la scheda e le dimostrazioni si adattano</span><div class="row"><label class="sexcard"><img src="${FOTO_UOMO}" alt="Uomo"><input type="radio" name="sesso" value="maschile" ${c.sesso !== 'femminile' ? 'checked' : ''}>Maschile</label><label class="sexcard"><img src="${FOTO_DONNA}" alt="Donna"><input type="radio" name="sesso" value="femminile" ${c.sesso === 'femminile' ? 'checked' : ''}>Femminile</label></div></div></div>
   <div class="row"><div><label>Massa grassa attuale %<input name="massaAttuale" value="${v('massaAttuale')}"></label></div>
   <div><label>Massa grassa obiettivo %<input name="massaObiettivo" value="${v('massaObiettivo')}"></label></div></div>
   <label>Esperienza<select name="esperienza"><option value="neofita" ${c.esperienza === 'neofita' ? 'selected' : ''}>Neofita (ha appena iniziato)</option><option value="intermedio" ${c.esperienza === 'intermedio' ? 'selected' : ''}>Si allena da circa 1 anno</option><option value="avanzato" ${c.esperienza === 'avanzato' ? 'selected' : ''}>Si allena da 5 anni o più</option></select></label>
