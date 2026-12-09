@@ -145,7 +145,7 @@ input,select,textarea{width:100%;padding:10px;margin:4px 0 12px;border-radius:8p
 label{font-size:.9em;color:#c9d1d9}button,.btn{background:#ff8c42;color:#16181c;border:0;padding:10px 16px;border-radius:8px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
 button.sec,.btn.sec{background:#2c333d;color:#fff} .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.row{grid-template-columns:1fr}}
 .err{color:#ff7b72}.ok{color:#7ee787}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #2c333d;text-align:left}
-dialog{background:#1b2027;color:#fff;border:1px solid #444;border-radius:12px;max-width:520px;width:92%}.badge{background:#7a2d12;color:#ffb37e;padding:2px 8px;border-radius:99px;font-size:.8em}`;
+dialog{background:#1b2027;color:#fff;border:1px solid #444;border-radius:12px;max-width:520px;width:92%}.badge{background:#7a2d12;color:#ffb37e;padding:2px 8px;border-radius:99px;font-size:.8em}dialog#demo{background:#ffffff;color:#16181c;border:0}dialog#demo .badge{background:#e5482e;color:#fff}dialog#demo .num{background:#e5482e;color:#fff;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex:none}dialog#demo select{background:#fff;color:#16181c;border-color:#bbb}dialog#demo label{color:#444}`;
 function layout(title, body, who) {
   return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} — Schede Palestra</title><style>${CSS}</style></head><body><header><strong>🏋️ Schede Palestra — Trainer &amp; Clienti</strong><span>${who ? esc(who) + ' · <a href="/logout">Esci</a>' : '<a href="/privacy">Privacy</a>'}</span></header><main>${body}</main><script>${DEMO_JS}</script></body></html>`;
 }
@@ -392,6 +392,35 @@ function togglePause(){
   if(animId){ cancelAnimationFrame(animId); animId=null; document.getElementById('demo-pause').textContent='Riprendi'; }
   else startAnim(fig);
 }
+var demoView='plate', curSlug=null;
+function phaseCaption(s, fb){
+  if(!s) return fb;
+  var parts=s.split('—');
+  return parts.length>1? parts.slice(1).join('—').trim() : fb;
+}
+function setDemoView(v){
+  demoView=v;
+  var plate=document.getElementById('demo-plate'), anim=document.getElementById('demo-photos'), fig=document.getElementById('demo-fig');
+  var lab=document.getElementById('demo-phase');
+  if(!photoMode){
+    if(plate) plate.style.display='none';
+    if(anim) anim.style.display='none';
+    if(fig) fig.style.display='block';
+    return;
+  }
+  if(v==='plate'){
+    stopPhoto();
+    if(plate) plate.style.display='flex';
+    if(anim) anim.style.display='none';
+    if(fig) fig.style.display='none';
+    if(lab) lab.textContent='';
+  } else {
+    if(plate) plate.style.display='none';
+    if(anim) anim.style.display='block';
+    if(fig) fig.style.display='none';
+    startPhoto();
+  }
+}
 function openDemo(btn){
   var d=document.getElementById('demo'); if(!d) return;
   var ex=JSON.parse(btn.getAttribute('data-ex'));
@@ -403,20 +432,19 @@ function openDemo(btn){
   curPose=getPose(ex.nome);
   stopPhoto(); if(animId){cancelAnimationFrame(animId);animId=null;}
   var fig=document.getElementById('demo-fig');
-  var box=document.getElementById('demo-photos');
-  var slug=photoSlug(ex.nome, ex.foto);
-  photoMode=!!slug;
-  if(slug&&box){
-    var img0=document.getElementById('demo-img0'), img1=document.getElementById('demo-img1');
-    img1.style.opacity='0';
-    img0.onerror=function(){ if(photoMode){ photoMode=false; box.style.display='none'; fig.style.display='block'; startAnim(fig); } };
-    img0.src=PHOTO_BASE+slug+'/0.jpg';
-    img1.src=PHOTO_BASE+slug+'/1.jpg';
-    box.style.display='block'; fig.style.display='none';
-    startPhoto();
+  curSlug=photoSlug(ex.nome, ex.foto);
+  photoMode=!!curSlug;
+  document.getElementById('demo-cap0').textContent=phaseCaption(curPose.f1,'Partenza');
+  document.getElementById('demo-cap1').textContent=phaseCaption(curPose.f2,'Arrivo');
+  if(curSlug){
+    var u0=PHOTO_BASE+curSlug+'/0.jpg', u1=PHOTO_BASE+curSlug+'/1.jpg';
+    var p0=document.getElementById('demo-img0p'), p1=document.getElementById('demo-img1p');
+    var a0=document.getElementById('demo-img0'), a1=document.getElementById('demo-img1');
+    p0.onerror=function(){ if(photoMode){ photoMode=false; setDemoView('plate'); startAnim(fig); } };
+    p0.src=u0; p1.src=u1; a0.src=u0; a1.src=u1; a1.style.opacity='0';
+    setDemoView('plate');
   } else {
-    if(box) box.style.display='none';
-    fig.style.display='block';
+    setDemoView('plate');
     startAnim(fig);
   }
   if(d.showModal) d.showModal();
@@ -424,11 +452,16 @@ function openDemo(btn){
 `;
 function demoDialog() {
   return `<dialog id="demo"><h3 id="demo-title"></h3><p><span class="badge" id="demo-muscle"></span></p>
+  <div id="demo-plate" style="display:none;gap:10px">
+    <figure style="margin:0;flex:1"><img id="demo-img0p" alt="Fase 1" style="width:100%;border-radius:10px;display:block;border:1px solid #ddd"><figcaption style="margin-top:6px;font-size:.92em;display:flex;gap:8px;align-items:flex-start"><span class="num">1</span><span id="demo-cap0"></span></figcaption></figure>
+    <figure style="margin:0;flex:1"><img id="demo-img1p" alt="Fase 2" style="width:100%;border-radius:10px;display:block;border:1px solid #ddd"><figcaption style="margin-top:6px;font-size:.92em;display:flex;gap:8px;align-items:flex-start"><span class="num">2</span><span id="demo-cap1"></span></figcaption></figure>
+  </div>
   <div id="demo-photos" style="position:relative;max-width:430px;margin:0 auto;display:none"><img id="demo-img0" alt="Posizione di partenza" style="width:100%;border-radius:10px;display:block"><img id="demo-img1" alt="Posizione di arrivo" style="width:100%;border-radius:10px;display:block;position:absolute;inset:0;opacity:0;transition:opacity .7s ease"></div>
   <svg id="demo-fig" viewBox="0 0 320 240" width="100%" style="max-width:430px;display:block;margin:0 auto" aria-label="Dimostrazione animata dell’esercizio"></svg>
-  <p id="demo-phase" style="text-align:center;color:#ffb37e;font-weight:600"></p>
-  <p>Foto reali di un atleta vero in palestra: l’esecuzione si alterna in automatico tra posizione di partenza e posizione di arrivo, così vedi il movimento completo. Sotto trovi le indicazioni tecniche e il muscolo in lavoro.</p>
-  <ul id="demo-cues"></ul><p><strong>Errore da evitare:</strong> <span id="demo-err"></span></p>
+  <p id="demo-phase" style="text-align:center;color:#c23a1d;font-weight:600"></p>
+  <p>Dimostrazione in stile tavola: le due fasi dell’esecuzione affiancate e numerate, con il muscolo che lavora indicato in rosso. Con il pulsante Animazione vedi le due posizioni alternate in automatico, come un’esecuzione continua.</p>
+  <p><strong>Tecnica passo passo:</strong></p><ol id="demo-cues"></ol><p><strong>Errore da evitare:</strong> <span id="demo-err"></span></p>
+  <p><button class="sec" onclick="setDemoView('plate')">Fasi affiancate</button> <button class="sec" onclick="setDemoView('anim')">Animazione</button></p>
   <label>Velocità <select id="demo-speed" onchange="startAnim(document.getElementById('demo-fig'))"><option value="3800">Lenta</option><option value="2600" selected>Normale</option><option value="1600">Veloce</option></select></label>
   <p><button class="sec" id="demo-pause" onclick="togglePause()">Pausa</button> <button onclick="document.getElementById('demo').close()">Chiudi</button></p></dialog>`;
 }
