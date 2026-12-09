@@ -136,6 +136,185 @@ function layout(title, body, who) {
   return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} — Schede Palestra</title><style>${CSS}</style></head><body><header><strong>🏋️ Schede Palestra — Trainer &amp; Clienti</strong><span>${who ? esc(who) + ' · <a href="/logout">Esci</a>' : '<a href="/privacy">Privacy</a>'}</span></header><main>${body}</main><script>${DEMO_JS}</script></body></html>`;
 }
 const DEMO_JS = `
+function mk(a){return {H:a[0],N:a[1],S:a[2],E:a[3],W:a[4],P:a[5],K:a[6],A:a[7],E2:a[8],W2:a[9],K2:a[10],A2:a[11]};}
+var POSE={
+squat:{eq:'barshoulder',hl:['P','K'],f1:'Fase 1 — In piedi, bilanciere sulle spalle',f2:'Fase 2 — Discesa: cosce parallele al suolo, poi risali',
+a:mk([[168,44],[166,64],[169,72],[148,92],[134,74],[164,118],[170,156],[172,198],[152,90],[140,72],[154,156],[152,198]]),
+b:mk([[178,72],[176,90],[179,98],[156,114],[142,96],[156,156],[198,166],[174,198],[150,112],[138,94],[184,172],[154,198]])},
+stacco:{eq:'barhands',hl:['P','K'],f1:'Fase 1 — Partenza: bilanciere a terra, schiena neutra',f2:'Fase 2 — Spingi il pavimento e distenditi in piedi',
+a:mk([[208,80],[200,94],[203,100],[197,130],[190,164],[148,106],[166,148],[170,198],[188,126],[182,158],[152,150],[154,198]]),
+b:mk([[170,48],[168,68],[171,76],[180,104],[182,140],[164,122],[170,160],[172,198],[156,102],[158,136],[154,160],[152,198]])},
+affondi:{eq:'dumbbells',hl:['P','K'],f1:'Fase 1 — Passo lungo in avanti, busto dritto',f2:'Fase 2 — Scendi col ginocchio posteriore verso terra, poi spingi dal tallone',
+a:mk([[164,42],[162,62],[165,70],[179,98],[181,128],[160,116],[198,148],[202,198],[149,96],[151,126],[126,166],[102,196]]),
+b:mk([[162,60],[160,80],[163,88],[177,116],[179,146],[156,136],[206,168],[204,198],[147,114],[149,144],[130,184],[102,196]])},
+legpress:{eq:'legpress',hl:['P','K'],f1:'Fase 1 — Gambe distese, piedi centrati sulla pedana',f2:'Fase 2 — Scendi controllato, poi spingi la pedana via',
+a:mk([[82,92],[92,108],[98,114],[114,138],[126,158],[122,138],[172,106],[200,80],[106,132],[118,152],[164,118],[192,94]]),
+b:mk([[82,92],[92,108],[98,114],[114,138],[126,158],[122,138],[148,126],[178,98],[106,132],[118,152],[142,136],[170,110]])},
+hipthrust:{eq:'benchback+barhip',hl:['P'],f1:'Fase 1 — Glutei a terra, spalle appoggiate alla panca',f2:'Fase 2 — Spingi dai talloni e solleva il bacino, pausa in alto',
+a:mk([[82,100],[92,114],[98,118],[112,140],[150,148],[168,152],[198,150],[200,198],[104,134],[142,142],[188,158],[188,198]]),
+b:mk([[82,100],[92,114],[98,118],[112,132],[150,116],[168,118],[196,140],[200,198],[104,128],[142,110],[186,148],[188,198]])},
+legcurl:{eq:'benchflat',hl:['K','A'],f1:'Fase 1 — Gambe distese sulla panca, bacino aderente',f2:'Fase 2 — Fletti le ginocchia e porta il rullo verso i glutei',
+a:mk([[84,108],[94,120],[100,122],[102,140],[118,148],[168,124],[220,126],[262,124],[96,136],[110,144],[214,132],[254,132]]),
+b:mk([[84,108],[94,120],[100,122],[102,140],[118,148],[168,124],[220,126],[240,88],[96,136],[110,144],[214,132],[232,96]])},
+calf:{eq:'none',hl:['K','A'],f1:'Fase 1 — Piedi a terra, escursione completa',f2:'Fase 2 — Sali sulle punte, pausa in alto',
+a:mk([[168,50],[166,70],[169,78],[185,106],[183,134],[164,126],[171,164],[173,198],[151,104],[155,132],[155,164],[153,198]]),
+b:mk([[168,40],[166,60],[169,68],[185,96],[183,124],[164,116],[171,154],[175,188],[151,94],[155,122],[155,154],[155,188]])},
+panca:{eq:'benchflat+barhands',hl:['S'],f1:'Fase 1 — Braccia distese, bilanciere sopra il petto',f2:'Fase 2 — Scendi verso il petto, poi spingi in alto',
+a:mk([[82,112],[94,122],[102,124],[120,94],[122,62],[194,126],[250,138],[252,198],[112,100],[114,72],[240,146],[240,198]]),
+b:mk([[82,112],[94,122],[102,124],[110,120],[118,100],[194,126],[250,138],[252,198],[104,124],[110,108],[240,146],[240,198]])},
+distensioni:{eq:'benchflat+dumbbells',hl:['S'],f1:'Fase 1 — Manubri in alto, in linea col petto',f2:'Fase 2 — Scendi controllato con gomiti a 45 gradi, poi spingi',
+a:mk([[82,112],[94,122],[102,124],[128,90],[144,56],[194,126],[250,138],[252,198],[118,98],[130,66],[240,146],[240,198]]),
+b:mk([[82,112],[94,122],[102,124],[106,118],[114,96],[194,126],[250,138],[252,198],[100,122],[106,104],[240,146],[240,198]])},
+military:{eq:'barhands',hl:['S','E'],f1:'Fase 1 — Bilanciere all’altezza del mento',f2:'Fase 2 — Spingi sopra la testa, glutei e addome contratti',
+a:mk([[168,50],[166,70],[169,78],[184,110],[190,86],[164,126],[171,164],[173,200],[152,106],[148,84],[155,164],[153,200]]),
+b:mk([[166,54],[164,74],[167,82],[178,56],[180,28],[162,128],[169,166],[171,200],[150,60],[148,34],[153,166],[151,200]])},
+alzate:{eq:'front',hl:['S','E'],f1:'Fase 1 — Manubri lungo i fianchi',f2:'Fase 2 — Solleva lateralmente fino all’altezza delle spalle',
+a:mk([[160,48],[160,70],[140,78],[132,108],[130,138],[160,128],[150,166],[148,200],[188,108],[190,138],[170,166],[172,200]]),
+b:mk([[160,48],[160,70],[140,78],[106,80],[78,76],[160,128],[150,166],[148,200],[214,80],[242,76],[170,166],[172,200]])},
+french:{eq:'benchflat+barhands',hl:['S','E'],f1:'Fase 1 — Braccia distese verso l’alto, gomiti fermi',f2:'Fase 2 — Scendi verso la fronte piegando solo i gomiti, poi distendi',
+a:mk([[82,112],[94,122],[102,124],[108,86],[110,54],[194,126],[250,138],[252,198],[102,92],[104,64],[240,146],[240,198]]),
+b:mk([[82,112],[94,122],[102,124],[108,86],[84,80],[194,126],[250,138],[252,198],[102,92],[80,88],[240,146],[240,198]])},
+pushup:{eq:'none',hl:['S'],f1:'Fase 1 — Corpo in linea, braccia distese',f2:'Fase 2 — Scendi col petto verso terra, poi spingi',
+a:mk([[82,80],[92,92],[98,96],[94,138],[96,198],[190,118],[234,152],[272,196],[104,132],[104,192],[226,146],[262,192]]),
+b:mk([[86,100],[96,110],[102,114],[126,124],[96,198],[192,134],[236,164],[272,196],[130,120],[104,192],[228,158],[262,192]])},
+trazioni:{eq:'pullupbar',hl:['N','P'],f1:'Fase 1 — Appeso a braccia distese',f2:'Fase 2 — Tira e porta il petto verso la sbarra',
+a:mk([[160,66],[160,84],[162,90],[138,58],[136,30],[160,142],[165,176],[167,202],[182,58],[184,30],[152,176],[150,202]]),
+b:mk([[160,38],[160,56],[162,62],[134,86],[136,30],[160,114],[165,148],[167,176],[186,86],[184,30],[152,148],[150,176]])},
+lat:{eq:'lat',hl:['N','P'],f1:'Fase 1 — Braccia distese in alto, petto in fuori',f2:'Fase 2 — Tira la barra verso la parte alta del petto',
+a:mk([[148,58],[148,80],[151,86],[126,62],[138,36],[146,136],[184,138],[186,184],[136,70],[146,44],[176,146],[176,184]]),
+b:mk([[146,64],[146,86],[149,92],[118,100],[144,88],[146,136],[184,138],[186,184],[128,106],[150,96],[176,146],[176,184]])},
+rembil:{eq:'barhands',hl:['N','P'],f1:'Fase 1 — Busto a 45 gradi, bilanciere sotto le spalle',f2:'Fase 2 — Tira verso l’ombelico e stringi le scapole',
+a:mk([[208,72],[200,86],[203,92],[198,122],[194,156],[146,116],[158,156],[160,198],[188,118],[184,150],[146,158],[144,198]]),
+b:mk([[208,72],[200,86],[203,92],[174,104],[176,128],[146,116],[158,156],[160,198],[166,100],[168,124],[146,158],[144,198]])},
+remman:{eq:'benchmid',hl:['N','P'],f1:'Fase 1 — Ginocchio sulla panca, manubrio sotto la spalla',f2:'Fase 2 — Tira il manubrio verso il fianco, busto fermo',
+a:mk([[198,80],[190,94],[193,98],[208,126],[210,160],[148,106],[138,136],[150,140],[178,120],[176,138],[120,150],[100,198]]),
+b:mk([[198,80],[190,94],[193,98],[196,102],[198,132],[148,106],[138,136],[150,140],[178,120],[176,138],[120,150],[100,198]])},
+curlbil:{eq:'barhands',hl:['S','E'],f1:'Fase 1 — Braccia distese, gomiti fermi ai fianchi',f2:'Fase 2 — Solleva il bilanciere senza slanci del busto',
+a:mk([[168,50],[166,70],[169,78],[184,108],[188,144],[164,126],[171,164],[173,200],[152,106],[154,140],[155,164],[153,200]]),
+b:mk([[168,50],[166,70],[169,78],[184,108],[198,90],[164,126],[171,164],[173,200],[152,106],[154,140],[155,164],[153,200]])},
+curlman:{eq:'dumbbell1',hl:['S','E'],f1:'Fase 1 — Manubrio in basso, gomito aderente al corpo',f2:'Fase 2 — Solleva ruotando il polso, poi scendi controllato',
+a:mk([[168,50],[166,70],[169,78],[184,108],[188,144],[164,126],[171,164],[173,200],[152,106],[154,140],[155,164],[153,200]]),
+b:mk([[168,50],[166,70],[169,78],[184,108],[198,90],[164,126],[171,164],[173,200],[152,106],[154,140],[155,164],[153,200]])},
+plank:{eq:'none',hl:['S','P'],f1:'Posizione tenuta — corpo in linea, addome e glutei contratti',f2:'Posizione tenuta — respira regolare, non far cadere il bacino',
+a:mk([[86,104],[96,114],[102,118],[116,192],[148,196],[194,124],[238,154],[278,194],[108,186],[138,192],[230,148],[268,190]]),
+b:mk([[86,108],[96,118],[102,122],[116,192],[148,196],[194,128],[238,158],[278,194],[108,190],[138,192],[230,152],[268,190]])},
+crunch:{eq:'none',hl:['S','P'],f1:'Fase 1 — Sdraiato, piedi a terra, mani dietro la testa',f2:'Fase 2 — Solleva le scapole espirando, mento lontano dal petto',
+a:mk([[90,164],[102,174],[108,178],[82,148],[94,158],[168,184],[204,148],[236,196],[90,156],[100,164],[196,156],[226,196]]),
+b:mk([[106,134],[116,150],[122,158],[94,120],[106,132],[168,184],[204,148],[236,196],[102,128],[112,140],[196,156],[226,196]])},
+bike:{eq:'bike',hl:['P','K'],f1:'Pedalata — cadenza regolare',f2:'Pedalata — spinta continua, respirazione controllata',
+a:mk([[148,42],[146,62],[150,70],[166,90],[184,84],[130,114],[170,126],[156,156],[158,96],[178,90],[138,142],[178,164]]),
+b:mk([[148,42],[146,62],[150,70],[166,90],[184,84],[130,114],[140,138],[180,162],[158,96],[178,90],[166,120],[152,150]])},
+treadmill:{eq:'treadmill',hl:['P','K'],f1:'Camminata — postura dritta, passo regolare',f2:'Camminata — non appoggiarti ai corrimano',
+a:mk([[166,48],[164,68],[167,76],[182,100],[176,126],[162,124],[182,160],[198,196],[148,102],[156,128],[146,164],[128,196]]),
+b:mk([[166,48],[164,68],[167,76],[150,102],[158,128],[162,124],[148,162],[130,196],[180,100],[174,126],[180,158],[196,196]])},
+circuito:{eq:'none',hl:['P','K'],f1:'Fase 1 — In piedi, pronto',f2:'Fase 2 — Squat a corpo libero: scendi e risali con tecnica pulita',
+a:mk([[168,46],[166,66],[169,74],[196,88],[214,84],[164,120],[170,158],[172,198],[152,92],[140,74],[154,158],[152,198]]),
+b:mk([[178,74],[176,92],[179,100],[200,110],[226,108],[156,158],[198,168],[174,198],[150,114],[138,96],[184,174],[154,198]])}
+};
+function getPose(name){
+  var n=(name||'').toLowerCase();
+  if(n.indexOf('squat')>=0&&n.indexOf('circuito')<0) return POSE.squat;
+  if(n.indexOf('stacco')>=0) return POSE.stacco;
+  if(n.indexOf('affondi')>=0) return POSE.affondi;
+  if(n.indexOf('leg press')>=0) return POSE.legpress;
+  if(n.indexOf('hip thrust')>=0) return POSE.hipthrust;
+  if(n.indexOf('leg curl')>=0) return POSE.legcurl;
+  if(n.indexOf('calf')>=0) return POSE.calf;
+  if(n.indexOf('panca piana')>=0) return POSE.panca;
+  if(n.indexOf('distensioni')>=0) return POSE.distensioni;
+  if(n.indexOf('military')>=0) return POSE.military;
+  if(n.indexOf('alzate')>=0) return POSE.alzate;
+  if(n.indexOf('french')>=0) return POSE.french;
+  if(n.indexOf('push')>=0) return POSE.pushup;
+  if(n.indexOf('trazioni')>=0) return POSE.trazioni;
+  if(n.indexOf('lat machine')>=0) return POSE.lat;
+  if(n.indexOf('rematore con bilanciere')>=0) return POSE.rembil;
+  if(n.indexOf('rematore')>=0) return POSE.remman;
+  if(n.indexOf('curl con bilanciere')>=0) return POSE.curlbil;
+  if(n.indexOf('curl')>=0) return POSE.curlman;
+  if(n.indexOf('plank')>=0) return POSE.plank;
+  if(n.indexOf('crunch')>=0) return POSE.crunch;
+  if(n.indexOf('cyclette')>=0||n.indexOf('bike')>=0) return POSE.bike;
+  if(n.indexOf('treadmill')>=0||n.indexOf('camminata')>=0) return POSE.treadmill;
+  if(n.indexOf('circuito')>=0) return POSE.circuito;
+  return POSE.curlbil;
+}
+function L(p,q){return (p[0]+q[0])/2+','+(p[1]+q[1])/2;}
+function line(p,q,w,c){return '<line x1="'+p[0]+'" y1="'+p[1]+'" x2="'+q[0]+'" y2="'+q[1]+'" stroke="'+c+'" stroke-width="'+w+'" stroke-linecap="round"/>';}
+function interp(a,b,k){var o={};for(var key in a){o[key]=[a[key][0]+(b[key][0]-a[key][0])*k, a[key][1]+(b[key][1]-a[key][1])*k];}return o;}
+function equipmentBack(eq,p){
+  var s='';
+  if(eq.indexOf('benchflat')>=0) s+='<rect x="58" y="130" width="196" height="9" rx="4" fill="#3a424c"/><line x1="76" y1="139" x2="76" y2="168" stroke="#3a424c" stroke-width="6"/><line x1="232" y1="139" x2="232" y2="168" stroke="#3a424c" stroke-width="6"/>';
+  if(eq.indexOf('benchback')>=0) s+='<rect x="52" y="112" width="72" height="10" rx="4" fill="#3a424c"/><line x1="64" y1="122" x2="64" y2="168" stroke="#3a424c" stroke-width="6"/><line x1="112" y1="122" x2="112" y2="168" stroke="#3a424c" stroke-width="6"/>';
+  if(eq.indexOf('benchmid')>=0) s+='<rect x="86" y="138" width="150" height="9" rx="4" fill="#3a424c"/><line x1="100" y1="147" x2="100" y2="176" stroke="#3a424c" stroke-width="6"/><line x1="220" y1="147" x2="220" y2="176" stroke="#3a424c" stroke-width="6"/>';
+  if(eq.indexOf('pullupbar')>=0) s+='<line x1="86" y1="30" x2="234" y2="30" stroke="#59636d" stroke-width="7" stroke-linecap="round"/><line x1="92" y1="30" x2="92" y2="8" stroke="#59636d" stroke-width="5"/><line x1="228" y1="30" x2="228" y2="8" stroke="#59636d" stroke-width="5"/>';
+  if(eq.indexOf('lat')>=0) s+='<line x1="218" y1="12" x2="218" y2="202" stroke="#59636d" stroke-width="7"/><line x1="218" y1="14" x2="'+p.W[0]+'" y2="'+p.W[1]+'" stroke="#8b95a0" stroke-width="2.5"/><rect x="112" y="144" width="66" height="8" rx="4" fill="#3a424c"/>';
+  if(eq.indexOf('legpress')>=0) s+='<line x1="146" y1="156" x2="212" y2="52" stroke="#59636d" stroke-width="6"/>';
+  if(eq.indexOf('bike')>=0) s+='<circle cx="106" cy="180" r="24" fill="none" stroke="#59636d" stroke-width="5"/><circle cx="220" cy="180" r="24" fill="none" stroke="#59636d" stroke-width="5"/><line x1="106" y1="180" x2="150" y2="140" stroke="#59636d" stroke-width="5"/><line x1="150" y1="140" x2="220" y2="180" stroke="#59636d" stroke-width="5"/><line x1="150" y1="140" x2="186" y2="82" stroke="#59636d" stroke-width="5"/><line x1="118" y1="112" x2="144" y2="112" stroke="#23272c" stroke-width="7" stroke-linecap="round"/>';
+  if(eq.indexOf('treadmill')>=0) s+='<rect x="54" y="196" width="234" height="10" rx="5" fill="#3a424c"/><line x1="272" y1="196" x2="272" y2="118" stroke="#59636d" stroke-width="6"/><rect x="248" y="104" width="52" height="16" rx="4" fill="#59636d"/>';
+  return s;
+}
+function equipmentFront(eq,p){
+  var s='';
+  function barAt(cy,cx){return '<line x1="'+(cx-56)+'" y1="'+cy+'" x2="'+(cx+56)+'" y2="'+cy+'" stroke="#d7dde3" stroke-width="5" stroke-linecap="round"/><circle cx="'+(cx-50)+'" cy="'+cy+'" r="15" fill="#22262b" stroke="#59636d" stroke-width="3"/><circle cx="'+(cx+50)+'" cy="'+cy+'" r="15" fill="#22262b" stroke="#59636d" stroke-width="3"/>';}
+  function dumb(w){return '<g><rect x="'+(w[0]-4)+'" y="'+(w[1]-13)+'" width="8" height="26" rx="3" fill="#22262b" stroke="#59636d" stroke-width="2"/><rect x="'+(w[0]-4)+'" y="'+(w[1]+7)+'" width="8" height="10" rx="3" fill="#22262b" stroke="#59636d" stroke-width="2"/></g>';}
+  if(eq.indexOf('barshoulder')>=0) s+=barAt(p.N[1]-2,p.N[0]);
+  if(eq.indexOf('barhands')>=0) s+=barAt(p.W[1],p.W[0]);
+  if(eq.indexOf('barhip')>=0) s+=barAt(p.P[1],p.P[0]);
+  if(eq.indexOf('dumbbells')>=0){s+=dumb(p.W);s+=dumb(p.W2);}
+  if(eq.indexOf('dumbbell1')>=0) s+=dumb(p.W);
+  if(eq.indexOf('front')>=0){s+=dumb(p.W);s+=dumb(p.W2);}
+  if(eq.indexOf('legpress')>=0){s+='<line x1="'+(p.A[0]-8)+'" y1="'+(p.A[1]-28)+'" x2="'+(p.A[0]+8)+'" y2="'+(p.A[1]+28)+'" stroke="#78838d" stroke-width="10" stroke-linecap="round"/>';}
+  return s;
+}
+function renderFig(fig,pose,k,sex){
+  var p=interp(pose.a,pose.b,k);
+  var skin='#c9d2da', skin2='#8d99a3', cloth='#22262b';
+  var s='<rect x="0" y="0" width="320" height="240" fill="#171b20"/>';
+  s+='<line x1="16" y1="204" x2="304" y2="204" stroke="#3a424c" stroke-width="3"/>';
+  s+=equipmentBack(pose.eq,p);
+  var front=(pose.eq.indexOf('front')>=0);
+  var S2=front?[2*p.N[0]-p.S[0],p.S[1]]:p.S;
+  s+=line(S2,p.E2,11,skin2)+line(p.E2,p.W2,10,skin2);
+  s+=line(p.P,p.K2,12,skin2)+line(p.K2,p.A2,11,skin2);
+  s+=line(p.N,p.P,21,'#aeb9c2');
+  if(sex==='femminile') s+=line(p.N,[(p.N[0]+p.P[0])/2,(p.N[1]+p.P[1])/2],22,'#5a3d4d');
+  s+=line(p.P,[(p.P[0]+p.K[0])/2,(p.P[1]+p.K[1])/2],15,cloth)+line(p.P,[(p.P[0]+p.K2[0])/2,(p.P[1]+p.K2[1])/2],14,cloth);
+  s+=line(p.P,p.K,13,skin)+line(p.K,p.A,12,skin);
+  s+=line(p.A,[p.A[0]+13,Math.min(204,p.A[1]+4)],6,skin)+line(p.A2,[p.A2[0]+13,Math.min(204,p.A2[1]+4)],6,skin2);
+  s+=line(p.S,p.E,12,skin)+line(p.E,p.W,11,skin);
+  if(sex==='femminile') s+='<path d="M '+(p.H[0]-12)+' '+(p.H[1]-2)+' q 2 26 10 34 l 8 -2 q -6 -16 -4 -30 z" fill="#4a3428"/>';
+  s+='<circle cx="'+p.H[0]+'" cy="'+p.H[1]+'" r="12.5" fill="'+skin+'"/>';
+  s+='<path d="M '+(p.H[0]-12)+' '+(p.H[1]-3)+' a 12.5 12.5 0 0 1 25 0 z" fill="#3a3f45"/>';
+  var hp=pose.hl.length===1?p[pose.hl[0]]:[(p[pose.hl[0]][0]+p[pose.hl[1]][0])/2,(p[pose.hl[0]][1]+p[pose.hl[1]][1])/2];
+  var pulse=13+3*Math.sin(k*6.28);
+  s+='<circle cx="'+hp[0]+'" cy="'+hp[1]+'" r="'+(pulse+9)+'" fill="#e5482e" opacity="0.22"/><ellipse cx="'+hp[0]+'" cy="'+hp[1]+'" rx="'+pulse+'" ry="'+(pulse*0.72)+'" fill="#e5482e" opacity="0.8"/>';
+  s+=equipmentFront(pose.eq,p);
+  var mx=(pose.a.W[0]+pose.b.W[0])/2, my=(pose.a.W[1]+pose.b.W[1])/2-16, dir=(pose.b.W[1]>pose.a.W[1])?1:-1;
+  if(Math.abs(pose.b.W[1]-pose.a.W[1])>14||Math.abs(pose.b.W[0]-pose.a.W[0])>14){
+    s+='<path d="M '+(mx+34)+' '+(my-12*dir)+' q 10 '+(12*dir)+' 0 '+(26*dir)+'" fill="none" stroke="#ffb37e" stroke-width="3.5"/><path d="M '+(mx+28)+' '+(my+8*dir)+' l 6 '+(7*dir)+' l 6 '+(-7*dir)+' z" fill="#ffb37e"/>';
+  }
+  fig.innerHTML=s;
+}
+var animId=null, curPose=null, curSex='maschile', startT=0;
+function startAnim(fig){
+  if(animId) cancelAnimationFrame(animId);
+  if(!curPose) return;
+  var dur=parseInt((document.getElementById('demo-speed')||{}).value||'2600',10);
+  startT=performance.now();
+  var lab=document.getElementById('demo-phase');
+  function frame(now){
+    var cyc=((now-startT)% (dur*2))/(dur);
+    var ph=cyc<1?cyc:2-cyc;
+    var k=ph*ph*(3-2*ph);
+    renderFig(fig,curPose,k,curSex);
+    if(lab) lab.textContent= cyc<1? curPose.f2 : curPose.f1;
+    animId=requestAnimationFrame(frame);
+  }
+  animId=requestAnimationFrame(frame);
+  var b=document.getElementById('demo-pause'); if(b) b.textContent='Pausa';
+}
+function togglePause(){ var fig=document.getElementById('demo-fig'); if(animId){cancelAnimationFrame(animId);animId=null;document.getElementById('demo-pause').textContent='Riprendi';} else startAnim(fig); }
 function openDemo(btn){
   var d=document.getElementById('demo'); if(!d) return;
   var ex=JSON.parse(btn.getAttribute('data-ex'));
@@ -143,38 +322,19 @@ function openDemo(btn){
   document.getElementById('demo-muscle').textContent='Muscolo in lavoro: '+ex.muscolo;
   document.getElementById('demo-cues').innerHTML=(ex.indicazioni||[]).map(function(c){return '<li>'+c+'</li>'}).join('');
   document.getElementById('demo-err').textContent=ex.errore||'';
-  var fig=document.getElementById('demo-fig');
-  fig.setAttribute('data-sex', btn.getAttribute('data-sex')||'maschile');
-  fig.setAttribute('data-muscle', ex.muscolo||'');
-  startAnim(fig);
+  curSex=btn.getAttribute('data-sex')||'maschile';
+  curPose=getPose(ex.nome);
+  startAnim(document.getElementById('demo-fig'));
   if(d.showModal) d.showModal();
 }
-var animTimer=null, phase=0;
-function startAnim(fig){
-  if(animTimer) clearInterval(animTimer);
-  var body=fig.querySelector('.tbody'), hl=fig.querySelector('.thl'), lab=fig.querySelector('.tphase');
-  var speed=parseInt((document.getElementById('demo-speed')||{}).value||'1600',10);
-  function step(){ phase=1-phase;
-    body.setAttribute('transform', phase? 'translate(0,14) rotate(-4 100 110)':'translate(0,0)');
-    hl.setAttribute('opacity', phase? '1':'0.55');
-    lab.textContent= phase? 'Fase 2 — arrivo':'Fase 1 — partenza'; }
-  step(); animTimer=setInterval(step, speed);
-  var b=document.getElementById('demo-pause'); if(b) b.textContent='Pausa';
-}
-function togglePause(){ var d=document.getElementById('demo-fig'); if(animTimer){clearInterval(animTimer);animTimer=null;document.getElementById('demo-pause').textContent='Riprendi';} else startAnim(d); }
 `;
 function demoDialog() {
   return `<dialog id="demo"><h3 id="demo-title"></h3><p><span class="badge" id="demo-muscle"></span></p>
-  <svg id="demo-fig" viewBox="0 0 200 200" width="260" aria-label="Figura umana dimostrativa">
-    <g class="tbody"><circle cx="100" cy="26" r="13" fill="#cfd6dd"/><rect x="88" y="38" width="24" height="58" rx="11" fill="#aeb9c2"/>
-    <rect x="60" y="44" width="30" height="11" rx="5" fill="#aeb9c2" transform="rotate(28 75 50)"/>
-    <rect x="110" y="44" width="30" height="11" rx="5" fill="#aeb9c2" transform="rotate(-28 125 50)"/>
-    <rect x="86" y="92" width="12" height="62" rx="6" fill="#8d99a3"/><rect x="102" y="92" width="12" height="62" rx="6" fill="#8d99a3"/></g>
-    <ellipse class="thl" cx="100" cy="58" rx="17" ry="15" fill="#e5482e" opacity="0.7"/>
-    <text class="tphase" x="100" y="182" text-anchor="middle" fill="#ffb37e" font-size="12">Fase 1 — partenza</text></svg>
-  <p>Figura stilizzata in stile tavola anatomica: il muscolo in lavoro è evidenziato in rosso. La versione femminile usa la stessa figura con capelli lunghi e top sportivo (indicati nel titolo scheda).</p>
+  <svg id="demo-fig" viewBox="0 0 320 240" width="100%" style="max-width:430px;display:block;margin:0 auto" aria-label="Dimostrazione animata dell’esercizio"></svg>
+  <p id="demo-phase" style="text-align:center;color:#ffb37e;font-weight:600"></p>
+  <p>Figura umana in stile tavola anatomica, con la postura specifica dell’esercizio: segui il movimento continuo e la freccia arancione che indica la direzione. Il muscolo in lavoro è evidenziato in rosso. La figura è maschile o femminile in base al profilo del cliente.</p>
   <ul id="demo-cues"></ul><p><strong>Errore da evitare:</strong> <span id="demo-err"></span></p>
-  <label>Velocità <select id="demo-speed" onchange="startAnim(document.getElementById('demo-fig'))"><option value="2400">Lenta</option><option value="1600" selected>Normale</option><option value="900">Veloce</option></select></label>
+  <label>Velocità <select id="demo-speed" onchange="startAnim(document.getElementById('demo-fig'))"><option value="3800">Lenta</option><option value="2600" selected>Normale</option><option value="1600">Veloce</option></select></label>
   <p><button class="sec" id="demo-pause" onclick="togglePause()">Pausa</button> <button onclick="document.getElementById('demo').close()">Chiudi</button></p></dialog>`;
 }
 function planHtml(p, sex, isClient) {
