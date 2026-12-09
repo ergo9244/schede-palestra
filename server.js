@@ -147,6 +147,7 @@ button.sec,.btn.sec{background:#dcefe0;color:#0b3d2a} .row{display:grid;grid-tem
 .err{color:#c62828}.ok{color:#0e7a3d}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #d8e6d8;text-align:left}
 dialog{background:#ffffff;color:#152219;border:1px solid #a9c6a9;border-radius:12px;max-width:560px;width:92%}.badge{background:#e5482e;color:#fff;padding:2px 8px;border-radius:99px;font-size:.8em}
 .sexcard{display:block;border:2px solid #cfe0cf;border-radius:12px;padding:8px;text-align:center;cursor:pointer;background:#f4faf4;font-weight:700;color:#0b3d2a}.sexcard img{width:100%;height:150px;object-fit:cover;object-position:top;border-radius:8px;display:block}.sexcard input{width:auto;margin:8px 4px 0}.sexcard:has(input:checked){border-color:#16a34a;background:#e6f6ea}
+.goalcard{display:block;border:2px solid #cfe0cf;border-radius:12px;padding:14px 10px;text-align:center;cursor:pointer;background:#f4faf4;font-weight:700;color:#0b3d2a;font-size:1.02em}.goalcard input{width:auto;margin:0 6px 0 0}.goalcard:has(input:checked){border-color:#16a34a;background:#16a34a;color:#fff}
 .hero{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hero figure{margin:0}.hero img{width:100%;height:320px;object-fit:cover;object-position:top;border-radius:12px;display:block}.hero figcaption{text-align:center;font-weight:700;color:#0b3d2a;margin-top:6px}@media(max-width:640px){.hero img{height:220px}}
 dialog#demo .num{background:#e5482e;color:#fff;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex:none}dialog#demo label{color:#444}`;
 const FOTO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/uomo.jpg';
@@ -515,6 +516,9 @@ const PRIVACY = `<div class="card"><h2>Informativa privacy — BOZZA da far veri
 function clientForm(c, action) {
   c = c || {};
   const v = (k, d) => esc(c[k] != null ? c[k] : (d != null ? d : ''));
+  let ob = c.obiettivo || '';
+  if (!ob) { const f=+c.forza>0, m=+c.ipertrofia>0, d=+c.definizione>0; ob = f&&m&&d ? 'tutti' : f&&m ? 'forza-massa' : f&&d ? 'forza-definizione' : m&&d ? 'massa-definizione' : f ? 'forza' : d ? 'definizione' : 'massa'; }
+  const chk = k => ob === k ? 'checked' : '';
   return `<form method="post" action="${action}">
   <div class="row"><div><label>Nome<input name="nome" required value="${v('nome')}"></label></div><div><label>Cognome<input name="cognome" required value="${v('cognome')}"></label></div></div>
   <div class="row"><div><label>Età<input name="eta" type="number" min="10" max="100" value="${v('eta')}"></label></div>
@@ -522,9 +526,16 @@ function clientForm(c, action) {
   <div class="row"><div><label>Massa grassa attuale %<input name="massaAttuale" value="${v('massaAttuale')}"></label></div>
   <div><label>Massa grassa obiettivo %<input name="massaObiettivo" value="${v('massaObiettivo')}"></label></div></div>
   <label>Esperienza<select name="esperienza"><option value="neofita" ${c.esperienza === 'neofita' ? 'selected' : ''}>Neofita (ha appena iniziato)</option><option value="intermedio" ${c.esperienza === 'intermedio' ? 'selected' : ''}>Si allena da circa 1 anno</option><option value="avanzato" ${c.esperienza === 'avanzato' ? 'selected' : ''}>Si allena da 5 anni o più</option></select></label>
-  <div class="row"><div><label>Forza (0-100)<input name="forza" type="number" min="0" max="100" value="${v('forza', 0)}"></label></div>
-  <div><label>Ipertrofia / massa (0-100)<input name="ipertrofia" type="number" min="0" max="100" value="${v('ipertrofia', 50)}"></label></div>
-  <div><label>Definizione (0-100)<input name="definizione" type="number" min="0" max="100" value="${v('definizione', 0)}"></label></div></div>
+  <p style="font-size:.9em;color:#3c5546;margin:2px 0 6px">Obiettivo — tocca una casella: la scheda si genera su questa scelta</p>
+  <div class="row">
+  <label class="goalcard"><input type="radio" name="obiettivo" value="forza" ${chk('forza')}>Solo Forza</label>
+  <label class="goalcard"><input type="radio" name="obiettivo" value="massa" ${chk('massa')}>Solo Massa</label>
+  <label class="goalcard"><input type="radio" name="obiettivo" value="definizione" ${chk('definizione')}>Solo Definizione</label>
+  <label class="goalcard"><input type="radio" name="obiettivo" value="forza-massa" ${chk('forza-massa')}>Forza + Massa</label>
+  <label class="goalcard"><input type="radio" name="obiettivo" value="forza-definizione" ${chk('forza-definizione')}>Forza + Definizione</label>
+  <label class="goalcard"><input type="radio" name="obiettivo" value="massa-definizione" ${chk('massa-definizione')}>Massa + Definizione</label>
+  <label class="goalcard"><input type="radio" name="obiettivo" value="tutti" ${chk('tutti')}>Misto completo — Forza + Massa + Definizione</label>
+  </div>
   <div class="row"><div><label>Giorni a settimana<input name="giorni" type="number" min="1" max="6" value="${v('giorni', 3)}"></label></div>
   <div><label>Durata sessione (min)<input name="durata" type="number" min="20" max="180" value="${v('durata', 60)}"></label></div>
   <div><label>Attrezzatura<select name="attrezzatura"><option value="completa" ${c.attrezzatura === 'completa' ? 'selected' : ''}>Palestra completa</option><option value="bilanciere-manubri" ${c.attrezzatura === 'bilanciere-manubri' ? 'selected' : ''}>Bilanciere e manubri</option><option value="casa" ${c.attrezzatura === 'casa' ? 'selected' : ''}>Casa / corpo libero</option></select></label></div></div>
@@ -532,10 +543,12 @@ function clientForm(c, action) {
   <label>Limitazioni (es. ginocchio, schiena)<input name="limitazioni" value="${v('limitazioni')}"></label>
   <button>Salva cliente</button></form>`;
 }
+const OBIETTIVI = { forza: [100,0,0], massa: [0,100,0], definizione: [0,0,100], 'forza-massa': [50,50,0], 'forza-definizione': [50,0,50], 'massa-definizione': [0,50,50], tutti: [34,33,33] };
 function readClientForm(b) {
   return { nome: b.nome || '', cognome: b.cognome || '', eta: b.eta || '', sesso: b.sesso === 'femminile' ? 'femminile' : 'maschile',
     massaAttuale: b.massaAttuale || '', massaObiettivo: b.massaObiettivo || '', esperienza: b.esperienza || 'neofita',
-    forza: b.forza || '0', ipertrofia: b.ipertrofia || '50', definizione: b.definizione || '0',
+    obiettivo: OBIETTIVI[b.obiettivo] ? b.obiettivo : 'massa',
+    forza: String((OBIETTIVI[b.obiettivo] || OBIETTIVI.massa)[0]), ipertrofia: String((OBIETTIVI[b.obiettivo] || OBIETTIVI.massa)[1]), definizione: String((OBIETTIVI[b.obiettivo] || OBIETTIVI.massa)[2]),
     giorni: b.giorni || '3', durata: b.durata || '60', attrezzatura: b.attrezzatura || 'completa', focus: b.focus || '', limitazioni: b.limitazioni || '' };
 }
 function trainerHome() {
