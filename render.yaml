@@ -1,0 +1,22 @@
+# Blueprint per Render: crea il servizio web e un disco persistente per i dati.
+# Nota: su Render il disco persistente richiede un piano a pagamento del servizio web.
+# In alternativa, senza disco, i dati (data/db.json) si perdono a ogni riavvio/deploy:
+# per un uso reale con clienti veri il disco persistente e' fortemente consigliato.
+services:
+  - type: web
+    name: schede-palestra-trainer-clienti
+    env: node
+    plan: starter
+    buildCommand: ""
+    startCommand: npm start
+    disk:
+      name: dati-clienti
+      mountPath: /opt/render/project/src/data
+      sizeGB: 1
+    envVars:
+      - key: TRAINER_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: NODE_ENV
+        value: production

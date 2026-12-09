@@ -1,0 +1,1 @@
+{"description":"App online trainer-clienti per schede di palestra personalizzate (server Node.js senza dipendenze)","engines":{"node":">=18"},"license":"UNLICENSED","main":"server.js","name":"schede-palestra-trainer-clienti","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
