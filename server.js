@@ -223,7 +223,7 @@ dialog{background:#ffffff;color:#152219;border:1px solid #a9c6a9;border-radius:1
 dialog#demo .num{background:#e5482e;color:#fff;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex:none}dialog#demo label{color:#444}`;
 const FOTO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/uomo.jpg';
 const FOTO_DONNA = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/donna.jpg';
-const FOTO_HERO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-uomo.jpg';
+const FOTO_HERO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-ergys.jpg';
 const FOTO_HERO_DONNA = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-donna.jpg';
 function layout(title, body, who) {
   return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} — Ergys Mjeda Trainer&amp;Clienti</title><style>${CSS}</style></head><body><header><strong>🏋️ Ergys Mjeda — Trainer&amp;Clienti</strong><span>${who ? esc(who) + ' · <a href="/logout">Esci</a>' : '<a href="/privacy">Privacy</a>'}</span></header><main>${body}</main><script>${DEMO_JS}</script><script>document.addEventListener('submit',function(){try{sessionStorage.setItem('scrollPos:'+location.pathname, String(window.scrollY));}catch(e){}});window.addEventListener('load',function(){try{var k='scrollPos:'+location.pathname;var y=sessionStorage.getItem(k);if(y!==null){sessionStorage.removeItem(k);window.scrollTo(0,parseInt(y,10));}}catch(e){}});</script></body></html>`;
