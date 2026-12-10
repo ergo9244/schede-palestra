@@ -87,71 +87,101 @@ function schemeFor(mix) {
   if (d >= i && d >= f) return { label: 'Definizione', sets: 3, reps: '12-15', rest: '45-60 sec' };
   return { label: 'Ipertrofia', sets: 4, reps: '8-12', rest: '60-90 sec' };
 }
+/* Schemi da trainer: serie/ripetizioni/recupero diversi per ruolo dell'esercizio
+   (fondamentale, complementare, isolamento, core) in base all'obiettivo. */
+const SCHEMI = {
+  'forza':            { label: 'Forza',            principale: { sets: 5, reps: '3-5',   rest: '3 min' },     secondario: { sets: 4, reps: '6-8',   rest: '2 min' },      isolamento: { sets: 3, reps: '10-12', rest: '60-90 sec' }, core: { sets: 3, reps: '10-15', repsIso: '30-45 sec', rest: '60 sec' }, finisher: 0 },
+  'massa':            { label: 'Massa',            principale: { sets: 4, reps: '6-10',  rest: '90-120 sec' }, secondario: { sets: 3, reps: '8-12',  rest: '60-90 sec' },  isolamento: { sets: 3, reps: '12-15', rest: '45-60 sec' }, core: { sets: 3, reps: '12-15', repsIso: '30-45 sec', rest: '45 sec' }, finisher: 0 },
+  'definizione':      { label: 'Definizione',      principale: { sets: 4, reps: '8-12',  rest: '60-90 sec' },  secondario: { sets: 3, reps: '10-15', rest: '45-60 sec' },  isolamento: { sets: 3, reps: '15-20', rest: '30-45 sec' }, core: { sets: 3, reps: '15-20', repsIso: '40-60 sec', rest: '30-45 sec' }, finisher: 12 },
+  'forza-massa':      { label: 'Forza + Massa',    principale: { sets: 5, reps: '5',     rest: '3 min' },      secondario: { sets: 4, reps: '8-10',  rest: '90 sec' },     isolamento: { sets: 3, reps: '10-15', rest: '60 sec' },    core: { sets: 3, reps: '12-15', repsIso: '30-45 sec', rest: '45 sec' }, finisher: 0 },
+  'forza-definizione':{ label: 'Forza + Definizione', principale: { sets: 5, reps: '3-5', rest: '2-3 min' },   secondario: { sets: 3, reps: '8-10',  rest: '60-90 sec' },  isolamento: { sets: 3, reps: '12-15', rest: '45-60 sec' }, core: { sets: 3, reps: '12-15', repsIso: '30-45 sec', rest: '45 sec' }, finisher: 10 },
+  'massa-definizione':{ label: 'Massa + Definizione', principale: { sets: 4, reps: '8-10', rest: '90 sec' },    secondario: { sets: 3, reps: '10-12', rest: '60 sec' },     isolamento: { sets: 3, reps: '12-15', rest: '45 sec' },    core: { sets: 3, reps: '15-20', repsIso: '40-60 sec', rest: '30-45 sec' }, finisher: 8 },
+  'tutti':            { label: 'Misto completo',   principale: { sets: 4, reps: '5-8',   rest: '2 min' },      secondario: { sets: 3, reps: '8-12',  rest: '60-90 sec' },  isolamento: { sets: 3, reps: '12-15', rest: '45-60 sec' }, core: { sets: 3, reps: '12-15', repsIso: '30-45 sec', rest: '45 sec' }, finisher: 8 }
+};
+const GEN_EXCLUDE = /stretching|allungament|snatch|strappo|\bclean\b|jerk|slancio|pliometric|plyo|box jump|box skip|slitta|\bsled\b|tire|flip|circonduzion|tecnica di corsa|\bskip\b|halo|pirate|around the world|lancio|throw|\bcarry\b|farmer|yoke|atlas|\bkeg\b|sandbag|battle rope|windmill|turkish|get-up|muscle-up|muscle up|handstand|rope climb|bear crawl|inchworm|burpee|mountain climber|jumping|\bjump\b|\bhop\b|skater|agility|ladder|shadow|dietro il collo|dietro la nuca|lento dietro|in ginocchio|asciugamano|elastico|fitball|palla medica|medicine ball|bosu|\btrx\b|suspension|salti|balzi|\bsalto\b|velocit|carioca|scivolament|accelerazione|sprint|shuffle|tocco delle punte|jammer|svend|see-saw|iron cross|\bstretch\b|circus|tecnica di|collo con disco|para press|rickshaw|car drivers|rotazioni con disco|con partner|manuali in posizione|pistol|automassaggio|balance|retroversione|frankenstein|anti-gravity|guillotine|scaption/i;
+const GEN_EXCLUDE_SLUG = /stretch|jump|hop|bound|skip|sprint|shuffle|snatch|clean|jerk|throw|slam|toss|flip|carry|sandbag|yoke|atlas|keg|sled|tire|climb|crawl|burpee|mountain|windmill|turkish|get_up|muscle_up|handstand|plyo|depth|tuck|skater|ladder|cone|agility|shadow|boxing|swim|drill|jammer|svend|see.saw|iron_cross|axle|pinch|car_deadlift|behind|speed_|_speed|quick|carioca|wall_|toe_touch/i;
+const genOk = e => !GEN_EXCLUDE.test(e.n) && !(e.f && GEN_EXCLUDE_SLUG.test(e.f));
 function generatePlan(c) {
   const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
   const expLv = c.esperienza === 'avanzato' ? 3 : c.esperienza === 'intermedio' ? 2 : 1;
   const mix = { forza: num(c.forza, 0), ipertrofia: num(c.ipertrofia, 50), definizione: num(c.definizione, 0) };
-  const sch = schemeFor(mix);
+  const sch = SCHEMI[c.obiettivo] || SCHEMI[schemeFor(mix).label === 'Forza' ? 'forza' : schemeFor(mix).label === 'Definizione' ? 'definizione' : 'massa'];
   const splits = days <= 2 ? [['gambe', 'spinta', 'core'], ['trazione', 'gambe', 'core']]
     : days === 3 ? [['spinta', 'core'], ['gambe'], ['trazione', 'core']]
     : days === 4 ? [['spinta'], ['gambe'], ['trazione'], ['gambe', 'core']]
     : [['spinta'], ['gambe'], ['trazione'], ['gambe'], ['spinta', 'trazione', 'core'], ['gambe', 'cardio']];
   const perDay = Math.max(3, Math.min(7, Math.round((parseInt(c.durata, 10) || 60) / 15) + expLv - 1));
   const planDays = [];
+  const schemeForRole = (role, e) => {
+    const s = Object.assign({}, sch[role]);
+    if (role === 'core' && e && (e.iso || /plank|vacuum|hollow|isometric/i.test(e.n || e.nome || '')) && s.repsIso) s.reps = s.repsIso;
+    if (expLv === 1 && role === 'principale') { s.sets = Math.max(3, s.sets - 1); if (['forza', 'forza-massa', 'forza-definizione', 'tutti'].includes(c.obiettivo)) s.reps = '5'; }
+    if (expLv === 3 && (role === 'principale' || role === 'secondario')) s.sets += 1;
+    return s;
+  };
   for (let d = 0; d < days; d++) {
     const groups = splits[d % splits.length];
-    const exs = [];
-    groups.forEach(g => {
-      const cand = EX.filter(e => e.g === g && eqOk(e, c.attrezzatura) && e.lv <= expLv + 1);
-      if (!cand.length) return;
-      let seed = 0; const sk = (c.nome || '') + (c.cognome || '') + d + g;
-      for (let i = 0; i < sk.length; i++) seed = (seed * 31 + sk.charCodeAt(i)) >>> 0;
-      const need = g === 'core' || g === 'cardio' ? 1 : 4;
-      const fond = cand.filter(e => e.orig);
-      const others = cand.filter(e => !e.orig);
-      const off = others.length ? seed % others.length : 0;
-      const rotated = others.slice(off).concat(others.slice(0, off));
-      const picks = [];
-      if (fond.length) picks.push(fond[seed % fond.length]);
+    const mainGroups = groups.filter(g => g !== 'core' && g !== 'cardio');
+    const hasCore = groups.includes('core');
+    const hasCardio = groups.includes('cardio');
+    const coreQ = hasCore ? (perDay >= 6 ? 2 : 1) : 0;
+    const rest = Math.max(mainGroups.length, perDay - coreQ - (hasCardio ? 1 : 0));
+    const quota = {};
+    mainGroups.forEach((g, i) => { quota[g] = Math.floor(rest / mainGroups.length) + (i < rest % mainGroups.length ? 1 : 0); });
+    const picked = []; // {e, role, gi}
+    const used = new Set();
+    const seedFor = g => { let seed = 0; const sk = (c.nome || '') + (c.cognome || '') + d + g; for (let i = 0; i < sk.length; i++) seed = (seed * 31 + sk.charCodeAt(i)) >>> 0; return seed; };
+    const rotate = (list, seed) => list.length ? list.slice(seed % list.length).concat(list.slice(0, seed % list.length)) : list;
+    mainGroups.forEach((g, gi) => {
+      const q = quota[g];
+      const cand = EX.filter(e => e.g === g && eqOk(e, c.attrezzatura) && e.lv <= (expLv === 3 ? 3 : 2) && genOk(e));
+      if (!cand.length || q < 1) return;
+      const seed = seedFor(g);
       const armKind = g === 'spinta' ? 'tricip' : g === 'trazione' ? 'bicip' : null;
-      if (armKind) {
-        const arms = cand.filter(e => (e.m || '').toLowerCase().split(',')[0].includes(armKind));
-        if (arms.length) { const a = arms[seed % arms.length]; if (!picks.find(x => x.n === a.n)) picks.push(a); }
+      const nIso = q >= 5 ? 2 : q >= 3 ? 1 : (armKind ? 1 : 0);
+      const nSec = Math.max(0, q - 1 - nIso);
+      const tier = e => e.eq === 'completa' ? 2 : e.eq === 'bilanciere-manubri' ? 1 : 0;
+      const byTier = list => rotate(list.filter(e => tier(e) >= 1), seed).concat(rotate(list.filter(e => tier(e) === 0), seed));
+      const fondAll = cand.filter(e => e.orig && e.tipo !== 'mono');
+      const fond = fondAll.filter(e => tier(e) >= 1).length ? fondAll.filter(e => tier(e) >= 1) : fondAll;
+      const multi = byTier(cand.filter(e => e.tipo !== 'mono'));
+      const mono = byTier(cand.filter(e => e.tipo === 'mono'));
+      const take = (list, role) => { const e = list.find(x => !used.has(x.n)); if (e) { used.add(e.n); picked.push({ e, role, gi }); return true; } return false; };
+      // 1) fondamentale: il multiarticolare principale del gruppo
+      if (!take(fond.length ? rotate(fond, seed) : multi, 'principale')) take(multi, 'principale');
+      // 2) complementari multiarticolari
+      for (let i = 0; i < nSec; i++) { if (!take(multi, 'secondario')) take(mono, 'secondario'); }
+      // 3) isolamento: braccia riservate nei giorni di spinta/trazione
+      for (let i = 0; i < nIso; i++) {
+        let done = false;
+        if (armKind && i === 0) done = take(mono.filter(e => (e.m || '').toLowerCase().split(',')[0].includes(armKind)), 'isolamento');
+        if (!done && !take(mono, 'isolamento')) take(multi, 'isolamento');
       }
-      for (const e of rotated) { if (picks.length >= need) break; if (!picks.find(x => x.n === e.n)) picks.push(e); }
-      for (const e of fond) { if (picks.length >= need) break; if (!picks.find(x => x.n === e.n)) picks.push(e); }
-      picks
-        .forEach(e => { if (!exs.find(x => x.nome === e.n)) exs.push({ nome: e.n, muscolo: e.m, serie: sch.sets, ripetizioni: sch.reps, recupero: sch.rest, note: e.cues[0], errore: e.err, indicazioni: e.cues, foto: e.f || null, tipo: e.tipo || 'multi' }); });
     });
-    if (mix.definizione >= 40) {
-      const cardio = EX.find(e => e.g === 'cardio' && eqOk(e, c.attrezzatura));
-      if (cardio && !exs.find(x => x.nome === cardio.n)) exs.push({ nome: cardio.n + ' (finisher 10 min)', muscolo: cardio.m, serie: 1, ripetizioni: '10 min', recupero: '-', note: cardio.cues[0], errore: cardio.err, indicazioni: cardio.cues, foto: cardio.f || null });
+    if (hasCore) {
+      const cand = EX.filter(e => e.g === 'core' && eqOk(e, c.attrezzatura) && e.lv <= (expLv === 3 ? 3 : 2) && genOk(e));
+      const seed = seedFor('core');
+      const fond = cand.filter(e => e.orig);
+      const list = rotate(fond, seed).concat(rotate(cand.filter(e => !e.orig), seed));
+      for (let i = 0; i < coreQ; i++) { const e = list.find(x => !used.has(x.n)); if (e) { used.add(e.n); picked.push({ e, role: 'core', gi: 90 }); } }
     }
-    planDays.push({ giorno: 'Giorno ' + (d + 1), focus: groups.join(' + '), esercizi: exs.slice(0, perDay + 2) });
+    const roleOrder = { principale: 0, secondario: 1, isolamento: 2, core: 3 };
+    picked.sort((a, b) => roleOrder[a.role] - roleOrder[b.role] || a.gi - b.gi);
+    const exs = picked.map(({ e, role }) => { const s = schemeForRole(role, e); return { nome: e.n, muscolo: e.m, serie: s.sets, ripetizioni: s.reps, recupero: s.rest, note: e.cues[0], errore: e.err, indicazioni: e.cues, foto: e.f || null, tipo: e.tipo || 'multi' }; });
+    const finMin = hasCardio ? 10 : sch.finisher;
+    if (finMin) {
+      const cardio = EX.find(e => e.g === 'cardio' && eqOk(e, c.attrezzatura));
+      if (cardio && !exs.find(x => x.nome.startsWith(cardio.n))) exs.push({ nome: cardio.n + ' (finisher ' + finMin + ' min)', muscolo: cardio.m, serie: 1, ripetizioni: finMin + ' min', recupero: '-', note: cardio.cues[0], errore: cardio.err, indicazioni: cardio.cues, foto: cardio.f || null });
+    }
+    planDays.push({ giorno: 'Giorno ' + (d + 1), focus: groups.join(' + '), esercizi: exs });
   }
+  const p0 = schemeForRole('principale'), s0 = schemeForRole('secondario'), i0 = schemeForRole('isolamento');
   return {
     generataIl: today(), schema: sch.label,
-    riepilogo: `Scheda per ${c.nome} ${c.cognome} — obiettivo principale: ${sch.label.toLowerCase()} (mix forza ${mix.forza}% / ipertrofia ${mix.ipertrofia}% / definizione ${mix.definizione}%), ${days} giorni a settimana, livello ${c.esperienza}. Intensit\u00e0 e volume calibrati sull\u2019esperienza; progressioni ${c.sesso === 'femminile' ? 'con incrementi di carico piccoli sulla parte superiore e recuperi leggermente pi\u00f9 brevi nel lavoro accessorio' : 'con incrementi di carico regolari'}.`,
+    riepilogo: `Scheda per ${c.nome} ${c.cognome} — obiettivo: ${sch.label.toLowerCase()}, ${days} giorni a settimana, livello ${c.esperienza}. Schema da trainer: fondamentali ${p0.sets} serie da ${p0.reps} ripetizioni con recupero ${p0.rest}; complementari ${s0.sets} serie da ${s0.reps} con recupero ${s0.rest}; isolamento ${i0.sets} serie da ${i0.reps} con recupero ${i0.rest}${sch.finisher ? '; finisher cardio ' + sch.finisher + ' minuti a fine seduta' : ''}. Esercizi in ordine: prima i fondamentali pesanti, poi i complementari, infine isolamento e core. Progressioni ${c.sesso === 'femminile' ? 'con incrementi di carico piccoli sulla parte superiore e recuperi leggermente pi\u00f9 brevi nel lavoro accessorio' : 'con incrementi di carico regolari quando completi tutte le ripetizioni con tecnica pulita'}.`,
     giorni: planDays
   };
 }
-function emptyPlan(c) {
-  const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
-  const giorni = [];
-  for (let i = 0; i < days; i++) giorni.push({ giorno: 'Giorno ' + (i + 1), focus: 'Da definire', esercizi: [] });
-  return { generataIl: today(), schema: 'Manuale', riepilogo: 'Scheda creata da zero dal trainer per ' + c.nome + ' ' + c.cognome + ': nessun esercizio inserito automaticamente. Componila tu, esercizio per esercizio, con l’editor qui sotto; puoi anche unire esercizi in superserie e impostare tu serie, ripetizioni e recupero.', giorni };
-}
-function planToText(p) {
-  if (!p) return '';
-  let t = p.riepilogo + '\n';
-  p.giorni.forEach(d => { t += `\n${d.giorno} (${d.focus})\n`; const inSup = (e, prev) => e.conSopra || (e.superset && prev && prev.superset === e.superset); let i = 0; while (i < d.esercizi.length) { const e = d.esercizi[i]; if (i + 1 < d.esercizi.length && inSup(d.esercizi[i + 1], e)) { const run = [e]; i++; while (i < d.esercizi.length && inSup(d.esercizi[i], run[run.length - 1])) { run.push(d.esercizi[i]); i++; } t += `[SUPERSERIE — senza pausa tra un esercizio e l'altro]\n`; run.forEach(x => { t += `- ${x.nome}: ${x.serie} x ${x.ripetizioni}\n`; }); t += `Pausa dopo la superserie: ${run[0].recupero}\n`; } else { t += `- ${e.nome}: ${e.serie} x ${e.ripetizioni}, recupero ${e.recupero}${e.stripping ? ' [STRIPPING: a cedimento scala il peso del ~25% e continua senza pausa, ' + (e.scalate || 2) + ' scalate; pausa solo alla fine]' : ''}\n`; i++; } } });
-  return t;
-}
-
-/* ---------- Generazione con AI (OpenAI) ---------- */
-const AI_KEY = process.env.OPENAI_API_KEY || '';
-const AI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
-const AI_BASE = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
 async function generatePlanAI(c) {
   if (!AI_KEY) return null;
   const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
