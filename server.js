@@ -182,6 +182,30 @@ function generatePlan(c) {
     giorni: planDays
   };
 }
+function stripTesto(e) { const st = stripSteps(e); return '(' + (e.scalate || 2) + ' scalate' + (st.some(s => s.peso) ? ': ' + st.map((s, i) => 'scalata ' + (i + 1) + ' ' + (s.peso || '') + (s.reps ? ' x ' + s.reps : '')).join(', ') : ', scala il peso senza pausa') + ', pausa solo alla fine)'; }
+function planToText(p) {
+  if (!p) return '';
+  const lines = [p.riepilogo || ''];
+  (p.giorni || []).forEach(g => {
+    lines.push('', g.giorno + ' — ' + g.focus);
+    let i = 0;
+    while (i < g.esercizi.length) {
+      const grp = [g.esercizi[i]];
+      if (g.esercizi[i].super) { let j = i + 1; while (j < g.esercizi.length && g.esercizi[j].super === g.esercizi[i].super) grp.push(g.esercizi[j++]); i = j; }
+      else { let j = i + 1; while (j < g.esercizi.length && g.esercizi[j].conSopra) grp.push(g.esercizi[j++]); i = j; }
+      if (grp.length > 1) {
+        lines.push('SUPERSERIE (esercizi uno dopo l\'altro, senza pausa tra un esercizio e l\'altro):');
+        grp.forEach(e => lines.push('- ' + e.nome + ' (' + e.muscolo + '): ' + e.serie + ' serie x ' + e.ripetizioni + ' ripetizioni' + (e.stripping ? ' + STRIPPING ' + stripTesto(e) : '')));
+        lines.push('  Pausa: ' + grp[0].recupero + ' solo dopo aver completato tutti gli esercizi della superserie, poi ripeti il giro.');
+      } else {
+        const e = grp[0];
+        lines.push('- ' + e.nome + ' (' + e.muscolo + '): ' + e.serie + ' serie x ' + e.ripetizioni + ' ripetizioni, recupero ' + e.recupero + (e.stripping ? ' + STRIPPING ' + stripTesto(e) : ''));
+      }
+    }
+  });
+  return lines.join('\n');
+}
+const AI_KEY = process.env.OPENAI_API_KEY || '';
 async function generatePlanAI(c) {
   if (!AI_KEY) return null;
   const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
