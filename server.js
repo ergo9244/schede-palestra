@@ -129,10 +129,9 @@ function generatePlan(c) {
     }
     planDays.push({ giorno: 'Giorno ' + (d + 1), focus: groups.join(' + '), esercizi: exs.slice(0, perDay + 2) });
   }
-  const gap = (num(c.massaAttuale, 0) - num(c.massaObiettivo, 0)).toFixed(1).replace('.', ',');
   return {
     generataIl: today(), schema: sch.label,
-    riepilogo: `Scheda per ${c.nome} ${c.cognome} — obiettivo principale: ${sch.label.toLowerCase()} (mix forza ${mix.forza}% / ipertrofia ${mix.ipertrofia}% / definizione ${mix.definizione}%), ${days} giorni a settimana, livello ${c.esperienza}. Massa grassa: da ${c.massaAttuale}% a ${c.massaObiettivo}% (divario ${gap} punti, letto su scala ${c.sesso === 'femminile' ? 'femminile' : 'maschile'}). Intensit\u00e0 e volume calibrati sull\u2019esperienza; progressioni ${c.sesso === 'femminile' ? 'con incrementi di carico piccoli sulla parte superiore e recuperi leggermente pi\u00f9 brevi nel lavoro accessorio' : 'con incrementi di carico regolari'}.`,
+    riepilogo: `Scheda per ${c.nome} ${c.cognome} — obiettivo principale: ${sch.label.toLowerCase()} (mix forza ${mix.forza}% / ipertrofia ${mix.ipertrofia}% / definizione ${mix.definizione}%), ${days} giorni a settimana, livello ${c.esperienza}. Intensit\u00e0 e volume calibrati sull\u2019esperienza; progressioni ${c.sesso === 'femminile' ? 'con incrementi di carico piccoli sulla parte superiore e recuperi leggermente pi\u00f9 brevi nel lavoro accessorio' : 'con incrementi di carico regolari'}.`,
     giorni: planDays
   };
 }
@@ -166,7 +165,6 @@ async function generatePlanAI(c) {
   const profilo = [
     'Nome: ' + c.nome + ' ' + c.cognome + ', età ' + (c.eta || 'n.d.') + ', sesso ' + c.sesso,
     'Esperienza: ' + c.esperienza,
-    'Massa grassa: da ' + c.massaAttuale + '% a obiettivo ' + c.massaObiettivo + '%',
     'Obiettivo (mix): forza ' + mix.forza + '%, ipertrofia/massa ' + mix.ipertrofia + '%, definizione ' + mix.definizione + '% — schema dominante: ' + sch.label,
     'Giorni a settimana: ' + days + ', durata sessione: ' + (c.durata || 60) + ' minuti',
     'Attrezzatura: ' + c.attrezzatura,
@@ -726,7 +724,7 @@ function clientLogin(msg) {
 }
 const PRIVACY = `<div class="card"><h2>Informativa privacy — BOZZA da far verificare</h2>
 <p><em>Testo di bozza: prima dell'uso con clienti veri va fatto verificare da un professionista/consulente privacy.</em></p>
-<h3>Dati trattati</h3><p>Nome, cognome, età, sesso, percentuale di massa grassa attuale e obiettivo, esperienza di allenamento, obiettivi, attrezzatura, eventuali limitazioni dichiarate, schede assegnate, registro degli allenamenti (carichi e note), misure (peso, massa grassa) e messaggi scambiati con il trainer.</p>
+<h3>Dati trattati</h3><p>Nome, cognome, età, sesso, esperienza di allenamento, obiettivi, attrezzatura, eventuali limitazioni dichiarate, schede assegnate, registro degli allenamenti (carichi e note), misure (peso, massa grassa) e messaggi scambiati con il trainer.</p>
 <h3>Finalità</h3><p>Creazione e assegnazione di schede di allenamento personalizzate e monitoraggio dei progressi da parte del trainer che segue il cliente.</p>
 <h3>Conservazione</h3><p>I dati sono conservati sul server del servizio per il tempo necessario al rapporto di allenamento e cancellati su richiesta del cliente o alla chiusura del suo profilo.</p>
 <h3>Diritti</h3><p>Il cliente può chiedere in qualsiasi momento accesso, rettifica, cancellazione e limitazione dei propri dati, scrivendo al trainer titolare del trattamento.</p>
@@ -742,8 +740,6 @@ function clientForm(c, action) {
   <div class="row"><div><label>Nome<input name="nome" required value="${v('nome')}"></label></div><div><label>Cognome<input name="cognome" required value="${v('cognome')}"></label></div></div>
   <div class="row"><div><label>Età<input name="eta" type="number" min="10" max="100" value="${v('eta')}"></label></div>
   <div><span style="font-size:.9em;color:#3c5546">Sesso — la scheda e le dimostrazioni si adattano</span><div class="row"><label class="sexcard"><img src="${FOTO_UOMO}" alt="Uomo"><input type="radio" name="sesso" value="maschile" ${c.sesso !== 'femminile' ? 'checked' : ''}>Maschile</label><label class="sexcard"><img src="${FOTO_DONNA}" alt="Donna"><input type="radio" name="sesso" value="femminile" ${c.sesso === 'femminile' ? 'checked' : ''}>Femminile</label></div></div></div>
-  <div class="row"><div><label>Massa grassa attuale %<input name="massaAttuale" value="${v('massaAttuale')}"></label></div>
-  <div><label>Massa grassa obiettivo %<input name="massaObiettivo" value="${v('massaObiettivo')}"></label></div></div>
   <label>Esperienza<select name="esperienza"><option value="neofita" ${c.esperienza === 'neofita' ? 'selected' : ''}>Neofita (ha appena iniziato)</option><option value="intermedio" ${c.esperienza === 'intermedio' ? 'selected' : ''}>Si allena da circa 1 anno</option><option value="avanzato" ${c.esperienza === 'avanzato' ? 'selected' : ''}>Si allena da 5 anni o più</option></select></label>
   <p style="font-size:.9em;color:#3c5546;margin:2px 0 6px">Obiettivo — tocca una casella: la scheda si genera su questa scelta</p>
   <div class="row">
@@ -772,9 +768,9 @@ function readClientForm(b) {
 }
 function trainerHome() {
   const unread = db.messages.filter(m => m.da === 'cliente' && !m.letto).length;
-  let rows = db.clients.map(c => `<tr><td>${esc(c.nome)} ${esc(c.cognome)}</td><td>${esc(c.sesso)}</td><td>${esc(c.massaAttuale)}% → ${esc(c.massaObiettivo)}%</td><td><code>${esc(c.codice)}</code></td><td>${db.plans[c.id] ? 'Sì' : 'No'}</td><td><a href="/trainer/clienti/${c.id}">Apri</a></td></tr>`).join('');
+  let rows = db.clients.map(c => `<tr><td>${esc(c.nome)} ${esc(c.cognome)}</td><td>${esc(c.sesso)}</td><td><code>${esc(c.codice)}</code></td><td>${db.plans[c.id] ? 'Sì' : 'No'}</td><td><a href="/trainer/clienti/${c.id}">Apri</a></td></tr>`).join('');
   return layout('Pannello trainer', `<div class="card"><h2>I tuoi clienti ${unread ? `<span class="badge">${unread} messaggi da leggere</span>` : ''}</h2>
-  ${db.clients.length ? `<table><tr><th>Cliente</th><th>Sesso</th><th>Massa grassa</th><th>Codice invito</th><th>Scheda</th><th></th></tr>${rows}</table>` : '<p>Nessun cliente ancora. Creane uno qui sotto.</p>'}</div>
+  ${db.clients.length ? `<table><tr><th>Cliente</th><th>Sesso</th><th>Codice invito</th><th>Scheda</th><th></th></tr>${rows}</table>` : '<p>Nessun cliente ancora. Creane uno qui sotto.</p>'}</div>
   <div class="card"><h3>Libreria esercizi</h3><p>Nella libreria ci sono <strong>${EX.length} esercizi</strong> con dimostrazione fotografica: bilanciere, manubri, cavi, macchinari, corpo libero e isometrici. Da lì puoi vedere l’esecuzione di ognuno.</p><p><a class="btn sec" href="/trainer/esercizi">Apri la libreria esercizi</a></p></div>
   <div class="card"><h3>Nuovo cliente</h3>${clientForm(null, '/trainer/clienti')}</div>`, 'Trainer');
 }
