@@ -743,9 +743,9 @@ function clientForm(c, action) {
   <label>Esperienza<select name="esperienza"><option value="neofita" ${c.esperienza === 'neofita' ? 'selected' : ''}>Neofita (ha appena iniziato)</option><option value="intermedio" ${c.esperienza === 'intermedio' ? 'selected' : ''}>Si allena da circa 1 anno</option><option value="avanzato" ${c.esperienza === 'avanzato' ? 'selected' : ''}>Si allena da 5 anni o più</option></select></label>
   <p style="font-size:.9em;color:#3c5546;margin:2px 0 6px">Obiettivo — tocca una casella: la scheda si genera su questa scelta</p>
   <div class="row">
-  <label class="goalcard"><input type="radio" name="obiettivo" value="forza" ${chk('forza')}>Solo Forza</label>
-  <label class="goalcard"><input type="radio" name="obiettivo" value="massa" ${chk('massa')}>Solo Massa</label>
-  <label class="goalcard"><input type="radio" name="obiettivo" value="definizione" ${chk('definizione')}>Solo Definizione</label>
+  <label class="goalcard"><input type="radio" name="obiettivo" value="forza" ${chk('forza')}>Forza</label>
+  <label class="goalcard"><input type="radio" name="obiettivo" value="massa" ${chk('massa')}>Massa</label>
+  <label class="goalcard"><input type="radio" name="obiettivo" value="definizione" ${chk('definizione')}>Definizione</label>
   <label class="goalcard"><input type="radio" name="obiettivo" value="forza-massa" ${chk('forza-massa')}>Forza + Massa</label>
   <label class="goalcard"><input type="radio" name="obiettivo" value="forza-definizione" ${chk('forza-definizione')}>Forza + Definizione</label>
   <label class="goalcard"><input type="radio" name="obiettivo" value="massa-definizione" ${chk('massa-definizione')}>Massa + Definizione</label>
