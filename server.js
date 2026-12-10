@@ -812,18 +812,19 @@ function trainerClient(c) {
 function exerciseLibrary() {
   const GL = { gambe: 'Gambe', spinta: 'Spinta — petto, spalle, tricipiti', trazione: 'Trazione — schiena e bicipiti', core: 'Core e addome', cardio: 'Cardio' };
   let h = '<p><a href="/trainer">&larr; Pannello trainer</a></p><div class="card"><h2>Libreria esercizi (' + EX.length + ')</h2>'
-    + '<label>Cerca un esercizio<input id="cerca" placeholder="Es. squat, cavi, plank..." oninput="filterEx()"></label><label>Tipo <select id="filtro-tipo" onchange="filterEx()"><option value="">Tutti</option><option value="multi">Solo multiarticolari</option><option value="mono">Solo monoarticolari</option></select></label></div>';
+    + '<div style="position:sticky;top:0;background:#fff;padding:8px 0;z-index:5;border-bottom:1px solid #d8e6d8"><label>Cerca un esercizio<input id="cerca" placeholder="Es. squat, cavi, plank..." oninput="filterEx()"></label><label>Tipo <select id="filtro-tipo" onchange="filterEx()"><option value="">Tutti</option><option value="multi">Solo multiarticolari</option><option value="mono">Solo monoarticolari</option></select></label></div>';
   Object.keys(GL).forEach(g => {
     const list = EX.filter(e => e.g === g);
     if (!list.length) return;
-    h += '<div class="card"><h3>' + GL[g] + ' (' + list.length + ')</h3>';
+    h += '<div class="exgroup"><h3>' + GL[g] + ' (' + list.length + ')</h3>';
     list.forEach(e => {
       const ex = { nome: e.n, muscolo: e.m, indicazioni: e.cues, errore: e.err, foto: e.f || null };
       h += '<p class="exrow" data-t="' + (e.tipo || 'multi') + '" data-s="' + esc((e.n + ' ' + (e.alt || '') + ' ' + e.m).toLowerCase()) + '"><strong>' + esc(e.n) + '</strong> — ' + esc(e.m) + ' <span style="background:#dcefe0;color:#0b3d2a;padding:1px 7px;border-radius:99px;font-size:.75em">' + (e.tipo === 'mono' ? 'Monoarticolare' : 'Multiarticolare') + '</span> <button class="sec" data-sex="maschile" data-ex=\'' + esc(JSON.stringify(ex)) + '\' onclick="openDemo(this)">Dimostrazione</button></p>';
     });
     h += '</div>';
   });
-  h += '<script>function filterEx(){var q=document.getElementById(\'cerca\').value.toLowerCase();var t=document.getElementById(\'filtro-tipo\').value;document.querySelectorAll(\'.exrow\').forEach(function(r){r.style.display=(r.getAttribute(\'data-s\').indexOf(q)>=0 && (!t || r.getAttribute(\'data-t\')===t))?\'\':\'none\';});}</' + 'script>';
+  h += '</div>';
+  h += '<script>function filterEx(){var q=document.getElementById("cerca").value.toLowerCase();var t=document.getElementById("filtro-tipo").value;document.querySelectorAll(".exrow").forEach(function(r){r.style.display=(r.getAttribute("data-s").indexOf(q)>=0 && (!t || r.getAttribute("data-t")===t))?"":"none";});document.querySelectorAll(".exgroup").forEach(function(gr){var vis=false;gr.querySelectorAll(".exrow").forEach(function(r){if(r.style.display!=="none")vis=true;});gr.style.display=vis?"":"none";});}</' + 'script>';
   return layout('Libreria esercizi', h + demoDialog(), 'Trainer');
 }
 function clientHome(c) {
