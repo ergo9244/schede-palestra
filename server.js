@@ -223,6 +223,8 @@ dialog{background:#ffffff;color:#152219;border:1px solid #a9c6a9;border-radius:1
 dialog#demo .num{background:#e5482e;color:#fff;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex:none}dialog#demo label{color:#444}`;
 const FOTO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/uomo.jpg';
 const FOTO_DONNA = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/donna.jpg';
+const FOTO_HERO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-uomo.jpg';
+const FOTO_HERO_DONNA = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-donna.jpg';
 function layout(title, body, who) {
   return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} — Ergys Mjeda Trainer&amp;Clienti</title><style>${CSS}</style></head><body><header><strong>🏋️ Ergys Mjeda — Trainer&amp;Clienti</strong><span>${who ? esc(who) + ' · <a href="/logout">Esci</a>' : '<a href="/privacy">Privacy</a>'}</span></header><main>${body}</main><script>${DEMO_JS}</script><script>document.addEventListener('submit',function(){try{sessionStorage.setItem('scrollPos:'+location.pathname, String(window.scrollY));}catch(e){}});window.addEventListener('load',function(){try{var k='scrollPos:'+location.pathname;var y=sessionStorage.getItem(k);if(y!==null){sessionStorage.removeItem(k);window.scrollTo(0,parseInt(y,10));}}catch(e){}});</script></body></html>`;
 }
@@ -679,16 +681,32 @@ function planHtml(p, sex, isClient) {
 
 /* ---------- Pagine ---------- */
 function homePage() {
-  return layout('Benvenuto', `<div class="card"><h1 style="color:#0b3d2a;margin-top:0">Ergys Mjeda Trainer&amp;Clienti</h1>
-  <p>Schede personalizzate, dimostrazioni fotografiche degli esercizi e contatto diretto con il tuo trainer — per lui e per lei.</p>
-  <div class="hero">
-    <figure><img src="${FOTO_UOMO}" alt="Atleta uomo in palestra"><figcaption>Per lui — forza, massa, definizione</figcaption></figure>
-    <figure><img src="${FOTO_DONNA}" alt="Atleta donna in palestra"><figcaption>Per lei — forza, tono, definizione</figcaption></figure>
-  </div></div>
-  <div class="card"><h2>Area trainer e area clienti</h2>
-  <p>Sei il trainer? <a class="btn" href="/login">Entra come trainer</a></p>
-  <p>Sei un cliente seguito dal trainer? <a class="btn sec" href="/cliente">Entra con il tuo codice invito</a></p>
-  <p><a href="/privacy">Informativa privacy (bozza)</a></p></div>`, '');
+  return layout('Benvenuto', `<div style="position:relative;border-radius:14px;overflow:hidden;margin-bottom:14px;background:#04150c">
+    <img src="${FOTO_HERO_UOMO}" alt="Atleta che si allena duramente con il bilanciere" style="width:100%;height:340px;object-fit:cover;object-position:right center;display:block;opacity:.92">
+    <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(3,20,12,.9) 25%,rgba(3,20,12,.35) 65%,rgba(3,20,12,0) 100%)"></div>
+    <div style="position:absolute;left:0;bottom:0;padding:20px;color:#fff;max-width:85%">
+      <p style="margin:0 0 4px;color:#4ade80;font-weight:800;letter-spacing:2px;font-size:.8em">PERSONAL TRAINER</p>
+      <h1 style="margin:0 0 6px;font-size:1.9em;line-height:1.1;text-transform:uppercase">Ergys Mjeda<br>Trainer&amp;Clienti</h1>
+      <p style="margin:0 0 4px;font-weight:800;font-size:1.1em;color:#bbf7d0">Allenati duro. Schede su misura, risultati veri.</p>
+      <p style="margin:0;font-size:.92em;color:#e7f5ec">Forza \u00b7 Massa \u00b7 Definizione \u2014 per lui e per lei</p>
+    </div></div>
+  <div class="card"><h2 style="margin-top:0">Entra nella tua area</h2>
+  <p style="margin:0"><a class="btn" href="/login" style="display:block;text-align:center;padding:15px;font-size:1.08em;margin:0 0 10px">🏋️ Entra come trainer</a></p>
+  <p style="margin:0"><a class="btn sec" href="/cliente" style="display:block;text-align:center;padding:15px;font-size:1.08em;margin:0">🔑 Entra con il tuo codice invito</a></p>
+  <p style="margin:10px 0 0;font-size:.88em;color:#3c5546">Sei un cliente seguito dal trainer? Usa il codice invito personale che ti ha dato Ergys.</p></div>
+  <div style="position:relative;border-radius:14px;overflow:hidden;margin-bottom:14px;background:#04150c">
+    <img src="${FOTO_HERO_DONNA}" alt="Atleta che si allena duramente con le battle rope" style="width:100%;height:260px;object-fit:cover;object-position:left center;display:block;opacity:.92">
+    <div style="position:absolute;inset:0;background:linear-gradient(270deg,rgba(3,20,12,.88) 20%,rgba(3,20,12,.3) 60%,rgba(3,20,12,0) 100%)"></div>
+    <div style="position:absolute;right:0;bottom:0;padding:18px;color:#fff;text-align:right;max-width:80%">
+      <p style="margin:0;font-weight:800;font-size:1.25em;text-transform:uppercase">Niente scuse.<br>Solo risultati.</p>
+      <p style="margin:4px 0 0;font-size:.92em;color:#bbf7d0">Per lei \u2014 forza, tono, definizione</p>
+    </div></div>
+  <div class="card"><h2 style="margin-top:0">Il tuo allenamento, seguito passo passo</h2>
+  <p style="margin:6px 0">\u2705 <strong>Schede personalizzate</strong> sul tuo obiettivo: forza, massa, definizione o mix</p>
+  <p style="margin:6px 0">\u2705 <strong>930 esercizi</strong> con dimostrazione fotografica dell\u2019esecuzione corretta</p>
+  <p style="margin:6px 0">\u2705 <strong>Superserie e stripping</strong> guidati, con carichi calcolati per te</p>
+  <p style="margin:6px 0">\u2705 <strong>Contatto diretto</strong> con il tuo trainer, misure e progressi sempre sotto controllo</p>
+  <p style="margin:12px 0 0"><a href="/privacy">Informativa privacy (bozza)</a></p></div>`, '');
 }
 function trainerLogin(msg) {
   return layout('Login trainer', `<div class="card"><h2>Accesso trainer</h2>${msg ? `<p class="err">${esc(msg)}</p>` : ''}
