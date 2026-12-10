@@ -611,6 +611,48 @@ function printPlan(c, p) {
     + sessions
     + '<footer>\u00a9 Ergys Mjeda Trainer&amp;Clienti</footer></body></html>';
 }
+function fraseEsercizio(e, noPausa) {
+  const s = parseInt(e.serie, 10) || 0;
+  const r = String(e.ripetizioni || '');
+  const mm = r.match(/(\d+)\s*[-\u2013]\s*(\d+)/);
+  const one = r.match(/\d+/);
+  if (!s) return 'Esegui l\u2019esercizio per almeno ' + esc(e.recupero || 'il tempo indicato') + '.';
+  if (/sec|min/i.test(r)) return 'Completa ' + s + ' serie da ' + esc(r) + ' ciascuna.' + (!noPausa && e.recupero ? ' Fai una pausa di ' + esc(e.recupero) + ' al termine dell\u2019esercizio.' : '');
+  let f = 'Completa ' + s + ' serie da ';
+  if (mm) f += 'almeno ' + mm[1] + ' e massimo ' + mm[2] + ' ripetizioni';
+  else if (one) f += 'almeno ' + one[0] + ' ripetizioni';
+  else f += esc(r) + ' ripetizioni';
+  f += '.';
+  if (!noPausa && e.recupero) f += ' Fai una pausa di ' + esc(e.recupero) + ' al termine dell\u2019esercizio.';
+  return f;
+}
+function stripFraseHtml(e) {
+  if (!e.stripping) return '';
+  const ps = stripSteps(e);
+  const sq = ps.map((s, i) => 'Scalata ' + (i + 1) + ': ' + (s.peso ? 'peso ' + esc(s.peso) : 'riduci il peso di circa il ' + (e.stripCalo != null ? e.stripCalo : 25) + '%') + ' \u2192 ' + (s.reps ? esc(s.reps) + ' ripetizioni' : 'fino a cedimento')).join('; ');
+  return '<p style="margin:4px 0 0"><strong>🔥 Stripping:</strong> serie principale ' + esc(e.ripetizioni) + ' ripetizioni' + (e.stripCarico ? ' con ' + esc(e.stripCarico) : '') + ' fino a cedimento, poi <strong>senza pausa</strong>: ' + sq + '. La pausa vale solo alla fine.</p>';
+}
+function planHtmlCliente(p, sex, nomeCliente) {
+  if (!p) return '<div class="card">Nessuna scheda assegnata al momento.</div>';
+  let h = '<div class="card"><p style="margin:0;color:#0b3d2a"><strong>Ergys Mjeda Trainer&amp;Clienti</strong></p><h2 style="text-transform:uppercase;color:#0b3d2a;margin:6px 0">' + esc(p.titolo || 'Programma di allenamento') + '</h2><p style="margin:0">' + esc(p.obiettivoScheda || '') + (p.livello ? ' \u00b7 ' + esc(p.livello) : '') + '<br><strong>' + esc(nomeCliente || '') + '</strong>' + (p.generataIl ? ' \u2014 ' + esc(p.generataIl) : '') + '</p></div>';
+  h += '<div class="card" style="border:2px solid #0b3d2a;background:#f2fbf5"><strong>ISTRUZIONI E AVVERTENZE</strong>' + (p.commenti ? '<p>' + esc(p.commenti) + '</p>' : (p.riepilogo ? '<p>' + esc(p.riepilogo) + '</p>' : '')) + '<p>Prima di intraprendere qualsiasi allenamento \u00e8 consigliabile effettuare una visita medica per l\u2019idoneit\u00e0 sportiva. Ogni allenamento deve avvenire sotto il controllo di personale professionalmente preparato e qualificato. Interrompere immediatamente l\u2019allenamento in caso di malessere o affaticamento anomalo.</p></div>';
+  const inSup = (e, prev) => e.conSopra || (e.superset && prev && prev.superset === e.superset);
+  const art = (e, inSup2) => '<div style="border-bottom:1px solid #d8e6d8;padding:10px 0"><p style="margin:0 0 4px"><strong>' + esc(e.muscolo || '') + ': ' + esc(e.nome) + '</strong>' + (e.tipo ? ' <span style="background:#dcefe0;color:#0b3d2a;padding:1px 7px;border-radius:99px;font-size:.75em">' + (e.tipo === 'mono' ? 'Monoarticolare' : 'Multiarticolare') + '</span>' : '') + '</p>' + (e.note ? '<p style="margin:0 0 4px">' + esc(e.note) + '</p>' : '') + '<p style="margin:0">' + fraseEsercizio(e, inSup2) + '</p>' + stripFraseHtml(e) + '<p style="margin:6px 0 0"><button class="sec" data-sex="' + esc(sex || 'maschile') + '" data-ex=\'' + esc(JSON.stringify(e)) + '\' onclick="openDemo(this)">Dimostrazione</button></p></div>';
+  (p.giorni || []).forEach((d, gi) => {
+    h += '<div class="card"><h3>' + (gi + 1) + '\u00b0 sessione \u00b7 ' + esc(d.focus) + '</h3>';
+    let i = 0;
+    while (i < d.esercizi.length) {
+      const e = d.esercizi[i];
+      if (i + 1 < d.esercizi.length && inSup(d.esercizi[i + 1], e)) {
+        const run = [e]; i++;
+        while (i < d.esercizi.length && inSup(d.esercizi[i], run[run.length - 1])) { run.push(d.esercizi[i]); i++; }
+        h += '<div style="border:2px solid #16a34a;border-radius:10px;padding:10px;margin:10px 0;background:#f2faf3"><p style="margin:0 0 6px"><strong>SUPERSERIE</strong> \u2014 esegui questi esercizi uno dopo l\u2019altro, <strong>senza pausa tra un esercizio e l\u2019altro</strong> e senza tempi di recupero in mezzo:</p>' + run.map(x => art(x, true)).join('') + '<p style="margin:6px 0 0"><strong>\u23f8 Pausa: ' + esc(run[0].recupero) + '</strong> \u2014 solo dopo aver completato tutti gli esercizi della superserie, poi ripeti il giro.</p></div>';
+      } else { h += art(e, false); i++; }
+    }
+    h += '</div>';
+  });
+  return h + demoDialog();
+}
 function planHtml(p, sex, isClient) {
   if (!p) return '<div class="card">Nessuna scheda assegnata al momento.</div>';
   let h = `<div class="card"><h3>${esc(p.titolo || 'Scheda')} — schema ${esc(p.schema || '')}</h3>${p.obiettivoScheda ? '<p><strong>Obiettivo:</strong> ' + esc(p.obiettivoScheda) + (p.livello ? ' · <strong>Livello:</strong> ' + esc(p.livello) : '') + '</p>' : ''}<p>${esc(p.riepilogo || '')}</p>${p.commenti ? '<p><strong>Istruzioni del trainer:</strong> ' + esc(p.commenti) + '</p>' : ''}</div>`;
@@ -786,9 +828,10 @@ function exerciseLibrary() {
 }
 function clientHome(c) {
   const p = db.plans[c.id];
+  if (p) ensureProps(p, c);
   const msgs = db.messages.filter(m => m.clientId === c.id).slice().reverse();
   return layout('La mia scheda', `<div class="card"><h2>Ciao ${esc(c.nome)}!</h2><p>Questa è la tua area personale: vedi solo la tua scheda.</p></div>
-  ${planHtml(p, c.sesso, true)}
+  ${planHtmlCliente(p, c.sesso, c.nome + ' ' + c.cognome)}
   <div class="card"><h3>Registra un allenamento</h3><form method="post" action="/app/allenamento"><label>Cosa hai allenato<input name="testo" required placeholder="Es. Giorno 1 completato"></label><label>Carichi usati<input name="carichi" placeholder="Es. Panca 40 kg, Squat 60 kg"></label><button>Salva allenamento</button></form></div>
   <div class="card"><h3>Registra le misure</h3><form method="post" action="/app/misure"><div class="row"><div><label>Peso (kg)<input name="peso"></label></div><div><label>Massa grassa %<input name="massa"></label></div></div><button>Salva misure</button></form></div>
   <div class="card"><h3>Messaggi con il trainer</h3>${msgs.length ? msgs.map(m => `<p><strong>${m.da === 'cliente' ? 'Tu' : 'Trainer'}:</strong> ${esc(m.testo)} <small>(${esc(m.data)})</small></p>`).join('') : '<p>Nessun messaggio.</p>'}
