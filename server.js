@@ -209,7 +209,7 @@ const GROQ_KEY = process.env.GROQ_API_KEY || '';
 const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
 const AI_KEY = GROQ_KEY || OPENAI_KEY;
 const AI_BASE = GROQ_KEY ? (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1') : 'https://api.openai.com/v1';
-const AI_MODEL = GROQ_KEY ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini';
+const AI_MODELS = GROQ_KEY ? ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'] : ['gpt-4o-mini'];
 async function generatePlanAI(c) {
   if (!AI_KEY) return null;
   const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
@@ -230,18 +230,24 @@ async function generatePlanAI(c) {
     'Limitazioni da rispettare: ' + (c.limitazioni || 'nessuna')
   ].join('\n');
   const prompt = 'Sei un personal trainer esperto. Crea una scheda di allenamento settimanale personalizzata per questo cliente:\n\n' + profilo + '\n\nUsa SOLO esercizi scelti da questa lista, scrivendo il nome ESATTAMENTE come appare (senza la parentesi del muscolo):\n' + lista + '\n\nRegole: rispetta giorni e durata (circa 5-8 esercizi al giorno in base a durata ed esperienza); nei giorni di spinta includi sempre almeno un esercizio per i tricipiti e nei giorni di trazione almeno uno per i bicipiti; tieni conto di focus e limitazioni (evita esercizi che possono aggravare le limitazioni dichiarate); serie, ripetizioni e recuperi coerenti con l\u2019obiettivo dominante (' + sch.label + ': riferimento ' + sch.sets + ' serie, ' + sch.reps + ' ripetizioni, recupero ' + sch.rest + ', adattabili per esercizio); nomi dei giorni "Giorno 1", "Giorno 2", ecc.; focus del giorno in poche parole (es. "Spinta + core").\n\nRispondi SOLO con un oggetto JSON in questa forma, senza testo fuori dal JSON:\n{"riepilogo":"testo breve in italiano che riassume la scheda e le scelte fatte","schema":"etichetta breve, es. Forza + Massa","giorni":[{"giorno":"Giorno 1","focus":"...","esercizi":[{"nome":"...","serie":4,"ripetizioni":"8-12","recupero":"60-90 sec","note":"consiglio tecnico breve"}]}]}';
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 60000);
-  let data;
-  try {
-    const r = await fetch(AI_BASE + '/chat/completions', {
-      method: 'POST', signal: ctrl.signal,
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + AI_KEY },
-      body: JSON.stringify({ model: AI_MODEL, temperature: 0.7, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Rispondi solo con JSON valido, senza markdown.' }, { role: 'user', content: prompt }] })
-    });
-    if (!r.ok) throw new Error('Servizio AI: risposta ' + r.status);
-    data = await r.json();
-  } finally { clearTimeout(timer); }
+  let data, lastStatus = 0;
+  for (const model of AI_MODELS) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 90000);
+    try {
+      const r = await fetch(AI_BASE + '/chat/completions', {
+        method: 'POST', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + AI_KEY },
+        body: JSON.stringify({ model, temperature: 0.7, max_tokens: 8192, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Rispondi solo con JSON valido, senza markdown.' }, { role: 'user', content: prompt }] })
+      });
+      lastStatus = r.status;
+      if (!r.ok) continue;
+      data = await r.json();
+      break;
+    } catch (e) { lastStatus = lastStatus || 0; if (e.name === 'AbortError') throw new Error('Servizio AI: tempo scaduto'); }
+    finally { clearTimeout(timer); }
+  }
+  if (!data) throw new Error('Servizio AI: risposta ' + (lastStatus || 'non riuscita'));
   const txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
   if (!txt) throw new Error('Servizio AI: risposta vuota');
   const ai = JSON.parse(txt);
