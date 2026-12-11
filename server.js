@@ -210,47 +210,83 @@ const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
 const AI_KEY = GROQ_KEY || OPENAI_KEY;
 const AI_BASE = GROQ_KEY ? (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1') : 'https://api.openai.com/v1';
 const AI_MODELS = GROQ_KEY ? ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'] : ['gpt-4o-mini'];
+async function aiChatJSON(prompt, maxTokens, models) {
+  let lastStatus = 0, lastErr = '';
+  for (const model of (models || AI_MODELS)) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 90000);
+    try {
+      const body = { model, temperature: 0.7, max_tokens: maxTokens, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Rispondi solo con JSON valido, senza markdown.' }, { role: 'user', content: prompt }] };
+      if (GROQ_KEY) body.reasoning_effort = 'low';
+      const r = await fetch(AI_BASE + '/chat/completions', {
+        method: 'POST', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + AI_KEY },
+        body: JSON.stringify(body)
+      });
+      lastStatus = r.status;
+      if (!r.ok) { try { const e = await r.json(); lastErr = (e.error && e.error.message) || ''; } catch (e) {} continue; }
+      const data = await r.json();
+      const txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      if (!txt) { lastErr = 'risposta vuota'; continue; }
+      return JSON.parse(txt);
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('Servizio AI: tempo scaduto');
+      if (e instanceof SyntaxError) throw new Error('Servizio AI: risposta non valida');
+      lastErr = e.message || '';
+    } finally { clearTimeout(timer); }
+  }
+  const err = new Error('Servizio AI: risposta ' + (lastStatus || 'non riuscita') + (lastErr ? ' \u2014 ' + lastErr : ''));
+  err.status = lastStatus;
+  throw err;
+}
+async function generatePlanAIPerGiorno(c, days, sch, cand, numOf, profilo) {
+  const splits = days <= 2 ? [['gambe', 'spinta', 'core'], ['trazione', 'gambe', 'core']]
+    : days === 3 ? [['spinta', 'core'], ['gambe'], ['trazione', 'core']]
+    : days === 4 ? [['spinta'], ['gambe'], ['trazione'], ['gambe', 'core']]
+    : [['spinta'], ['gambe'], ['trazione'], ['gambe'], ['spinta', 'trazione', 'core'], ['gambe', 'cardio']];
+  const giorni = [];
+  for (let d = 0; d < days; d++) {
+    const groups = splits[d % splits.length];
+    const sub = cand.filter(e => groups.includes(e.g));
+    const lista = sub.map(e => numOf.get(e) + '. ' + e.n).join(', ');
+    const prompt = 'Sei un personal trainer esperto. Crea UNA sessione di allenamento per questo cliente:\n\n' + profilo
+      + '\n\nSessione: Giorno ' + (d + 1) + ' di ' + days + ' \u2014 gruppi muscolari: ' + groups.join(' + ')
+      + '\nUsa SOLO esercizi di questa lista, indicandoli con il loro NUMERO (5-8 esercizi, in ordine: fondamentali, complementari, isolamento, core per ultimo):\n' + lista
+      + '\n\nRegole: serie, ripetizioni e recuperi coerenti con lo schema ' + sch.label + ' (riferimento ' + sch.sets + ' serie, ' + sch.reps + ' ripetizioni, recupero ' + sch.rest + ', adattabili per esercizio); se il gruppo \u00e8 spinta includi almeno un esercizio per i tricipiti, se \u00e8 trazione almeno uno per i bicipiti; rispetta focus e limitazioni del cliente.'
+      + '\n\nRispondi SOLO con JSON: {"focus":"...","esercizi":[{"n":12,"serie":4,"ripetizioni":"8-12","recupero":"60-90 sec"}]}';
+    const one = await aiChatJSON(prompt, 1200, [AI_MODELS[d % AI_MODELS.length]]);
+    giorni.push({ giorno: 'Giorno ' + (d + 1), focus: String(one.focus || groups.join(' + ')), esercizi: one.esercizi || [] });
+    if (d < days - 1) await new Promise(r => setTimeout(r, 12000));
+  }
+  return { riepilogo: 'Scheda generata con AI, una sessione alla volta.', schema: sch.label, giorni };
+}
 async function generatePlanAI(c) {
   if (!AI_KEY) return null;
   const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
   const expLv = c.esperienza === 'avanzato' ? 3 : c.esperienza === 'intermedio' ? 2 : 1;
   const mix = { forza: num(c.forza, 0), ipertrofia: num(c.ipertrofia, 50), definizione: num(c.definizione, 0) };
   const sch = schemeFor(mix);
-  const cand = EX.filter(e => eqOk(e, c.attrezzatura) && e.lv <= expLv + 1);
+  const cand = EX.filter(e => eqOk(e, c.attrezzatura) && e.lv <= expLv + 1 && genOk(e));
+  const numOf = new Map(cand.map((e, i) => [e, i + 1]));
   const perGruppo = {};
-  cand.forEach(e => { (perGruppo[e.g] = perGruppo[e.g] || []).push(e.n + ' (' + e.m + ')'); });
-  const lista = Object.keys(perGruppo).map(g => g.toUpperCase() + ': ' + perGruppo[g].join('; ')).join('\n');
+  cand.forEach(e => { (perGruppo[e.g] = perGruppo[e.g] || []).push(numOf.get(e) + '. ' + e.n); });
+  const lista = Object.keys(perGruppo).map(g => g.toUpperCase() + ': ' + perGruppo[g].join(', ')).join('\n');
   const profilo = [
-    'Nome: ' + c.nome + ' ' + c.cognome + ', età ' + (c.eta || 'n.d.') + ', sesso ' + c.sesso,
+    'Nome: ' + c.nome + ' ' + c.cognome + ', et\u00e0 ' + (c.eta || 'n.d.') + ', sesso ' + c.sesso,
     'Esperienza: ' + c.esperienza,
-    'Obiettivo (mix): forza ' + mix.forza + '%, ipertrofia/massa ' + mix.ipertrofia + '%, definizione ' + mix.definizione + '% — schema dominante: ' + sch.label,
+    'Obiettivo (mix): forza ' + mix.forza + '%, ipertrofia/massa ' + mix.ipertrofia + '%, definizione ' + mix.definizione + '% \u2014 schema dominante: ' + sch.label,
     'Giorni a settimana: ' + days + ', durata sessione: ' + (c.durata || 60) + ' minuti',
     'Attrezzatura: ' + c.attrezzatura,
     'Focus richiesto: ' + (c.focus || 'nessuno'),
     'Limitazioni da rispettare: ' + (c.limitazioni || 'nessuna')
   ].join('\n');
-  const prompt = 'Sei un personal trainer esperto. Crea una scheda di allenamento settimanale personalizzata per questo cliente:\n\n' + profilo + '\n\nUsa SOLO esercizi scelti da questa lista, scrivendo il nome ESATTAMENTE come appare (senza la parentesi del muscolo):\n' + lista + '\n\nRegole: rispetta giorni e durata (circa 5-8 esercizi al giorno in base a durata ed esperienza); nei giorni di spinta includi sempre almeno un esercizio per i tricipiti e nei giorni di trazione almeno uno per i bicipiti; tieni conto di focus e limitazioni (evita esercizi che possono aggravare le limitazioni dichiarate); serie, ripetizioni e recuperi coerenti con l\u2019obiettivo dominante (' + sch.label + ': riferimento ' + sch.sets + ' serie, ' + sch.reps + ' ripetizioni, recupero ' + sch.rest + ', adattabili per esercizio); nomi dei giorni "Giorno 1", "Giorno 2", ecc.; focus del giorno in poche parole (es. "Spinta + core").\n\nRispondi SOLO con un oggetto JSON in questa forma, senza testo fuori dal JSON:\n{"riepilogo":"testo breve in italiano che riassume la scheda e le scelte fatte","schema":"etichetta breve, es. Forza + Massa","giorni":[{"giorno":"Giorno 1","focus":"...","esercizi":[{"nome":"...","serie":4,"ripetizioni":"8-12","recupero":"60-90 sec","note":"consiglio tecnico breve"}]}]}';
-  let data, lastStatus = 0;
-  for (const model of AI_MODELS) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 90000);
-    try {
-      const r = await fetch(AI_BASE + '/chat/completions', {
-        method: 'POST', signal: ctrl.signal,
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + AI_KEY },
-        body: JSON.stringify({ model, temperature: 0.7, max_tokens: 8192, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Rispondi solo con JSON valido, senza markdown.' }, { role: 'user', content: prompt }] })
-      });
-      lastStatus = r.status;
-      if (!r.ok) continue;
-      data = await r.json();
-      break;
-    } catch (e) { lastStatus = lastStatus || 0; if (e.name === 'AbortError') throw new Error('Servizio AI: tempo scaduto'); }
-    finally { clearTimeout(timer); }
+  const prompt = 'Sei un personal trainer esperto. Crea una scheda di allenamento settimanale personalizzata per questo cliente:\n\n' + profilo + '\n\nUsa SOLO esercizi scelti da questa lista, indicandoli con il loro NUMERO (non scrivere il nome):\n' + lista + '\n\nRegole: rispetta giorni e durata (circa 5-8 esercizi al giorno in base a durata ed esperienza); nei giorni di spinta includi sempre almeno un esercizio per i tricipiti e nei giorni di trazione almeno uno per i bicipiti; tieni conto di focus e limitazioni (evita esercizi che possono aggravare le limitazioni dichiarate); serie, ripetizioni e recuperi coerenti con l\u2019obiettivo dominante (' + sch.label + ': riferimento ' + sch.sets + ' serie, ' + sch.reps + ' ripetizioni, recupero ' + sch.rest + ', adattabili per esercizio); nomi dei giorni "Giorno 1", "Giorno 2", ecc.; focus del giorno in poche parole (es. "Spinta + core").\n\nRispondi SOLO con un oggetto JSON in questa forma, senza testo fuori dal JSON:\n{"riepilogo":"testo breve in italiano che riassume la scheda e le scelte fatte","schema":"etichetta breve, es. Forza + Massa","giorni":[{"giorno":"Giorno 1","focus":"...","esercizi":[{"n":12,"serie":4,"ripetizioni":"8-12","recupero":"60-90 sec"}]}]}';
+  let ai;
+  try { ai = await aiChatJSON(prompt, 1500); }
+  catch (e) {
+    if (e.status === 413) ai = await generatePlanAIPerGiorno(c, days, sch, cand, numOf, profilo);
+    else throw e;
   }
-  if (!data) throw new Error('Servizio AI: risposta ' + (lastStatus || 'non riuscita'));
-  const txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-  if (!txt) throw new Error('Servizio AI: risposta vuota');
-  const ai = JSON.parse(txt);
   if (!ai.giorni || !ai.giorni.length) throw new Error('Servizio AI: scheda non valida');
   const byName = {};
   EX.forEach(e => { byName[e.n.toLowerCase()] = e; });
@@ -258,7 +294,7 @@ async function generatePlanAI(c) {
   const giorni = ai.giorni.slice(0, days).map((g, gi) => {
     const es = [];
     (g.esercizi || []).forEach(x => {
-      const lib = byName[String(x.nome || '').trim().toLowerCase()];
+      const lib = (x.n != null && cand[x.n - 1]) ? cand[x.n - 1] : byName[String(x.nome || '').trim().toLowerCase()];
       if (!lib) return;
       if (es.find(y => y.nome === lib.n)) return;
       tot++;
