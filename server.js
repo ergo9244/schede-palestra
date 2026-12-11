@@ -210,6 +210,12 @@ const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
 const AI_KEY = GROQ_KEY || OPENAI_KEY;
 const AI_BASE = GROQ_KEY ? (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1') : 'https://api.openai.com/v1';
 const AI_MODELS = GROQ_KEY ? ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'] : ['gpt-4o-mini'];
+function emptyPlan(c) {
+  const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
+  const giorni = [];
+  for (let i = 0; i < days; i++) giorni.push({ giorno: 'Giorno ' + (i + 1), focus: 'Da definire', esercizi: [] });
+  return { generataIl: today(), schema: 'Manuale', riepilogo: 'Scheda creata da zero dal trainer per ' + c.nome + ' ' + c.cognome + ': nessun esercizio inserito automaticamente. Componila tu, esercizio per esercizio, con l\u2019editor qui sotto; puoi anche mettere esercizi in superserie e impostare tu serie, ripetizioni e recupero.', giorni };
+}
 async function aiChatJSON(prompt, maxTokens, models) {
   let lastStatus = 0, lastErr = '';
   for (const model of (models || AI_MODELS)) {
