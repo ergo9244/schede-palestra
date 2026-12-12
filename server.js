@@ -12,7 +12,7 @@ const SESSION_SECRET = process.env.SESSION_SECRET || 'segreto-di-sviluppo-da-cam
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
-function emptyDb() { return { clients: [], plans: {}, logs: [], measurements: [], messages: [] }; }
+function emptyDb() { return { clients: [], plans: {}, mealPlans: {}, logs: [], measurements: [], messages: [] }; }
 function loadDb() {
   try { const d = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); return Object.assign(emptyDb(), d); }
   catch (e) { return emptyDb(); }
@@ -935,6 +935,217 @@ function planEditor(p, c) {
   return h;
 }
 
+/* ---------- Piano alimentare ---------- */
+// Alimenti: [nome, categoria, kcal, proteine, carboidrati, grassi] per 100 g
+const ALIMENTI = [
+  ['Petto di pollo', 'Proteine', 110, 23, 0, 1.5], ['Petto di tacchino', 'Proteine', 107, 24, 0, 1],
+  ['Manzo magro', 'Proteine', 150, 26, 0, 5], ['Vitello', 'Proteine', 110, 21, 0, 3],
+  ['Lonza di maiale', 'Proteine', 143, 21, 0, 6], ['Salmone', 'Proteine', 208, 20, 0, 13],
+  ['Tonno al naturale', 'Proteine', 116, 26, 0, 1], ["Tonno sott'olio sgocciolato", 'Proteine', 198, 25, 0, 10],
+  ['Merluzzo', 'Proteine', 82, 18, 0, 0.7], ['Branzino', 'Proteine', 97, 18, 0, 2],
+  ['Gamberi', 'Proteine', 99, 24, 0.2, 0.3], ['Uova intere', 'Proteine', 143, 13, 1, 10],
+  ['Albume', 'Proteine', 52, 11, 0.7, 0.2], ['Prosciutto crudo magro', 'Proteine', 200, 27, 0, 10],
+  ['Prosciutto cotto', 'Proteine', 120, 16, 1, 5], ['Bresaola', 'Proteine', 151, 33, 0, 2],
+  ['Fesa di tacchino affettata', 'Proteine', 105, 22, 1, 1], ['Tofu', 'Proteine', 76, 8, 2, 5],
+  ['Tempeh', 'Proteine', 193, 19, 9, 11], ['Seitan', 'Proteine', 143, 25, 4, 2],
+  ['Proteine whey in polvere', 'Proteine', 380, 78, 8, 4],
+  ['Pasta secca', 'Carboidrati', 360, 13, 72, 1.5], ['Pasta integrale', 'Carboidrati', 348, 13, 66, 2.5],
+  ['Riso basmati (crudo)', 'Carboidrati', 360, 7, 80, 0.6], ['Riso integrale (crudo)', 'Carboidrati', 350, 7.5, 73, 2.7],
+  ["Fiocchi d'avena", 'Carboidrati', 389, 17, 66, 7], ['Pane integrale', 'Carboidrati', 247, 13, 41, 4],
+  ['Pane bianco', 'Carboidrati', 265, 9, 49, 3], ['Patate', 'Carboidrati', 77, 2, 17, 0.1],
+  ['Patate dolci', 'Carboidrati', 86, 1.6, 20, 0.1], ['Quinoa (cruda)', 'Carboidrati', 368, 14, 64, 6],
+  ['Cous cous (crudo)', 'Carboidrati', 376, 13, 77, 0.6], ['Farro (crudo)', 'Carboidrati', 340, 15, 67, 2.5],
+  ['Orzo (crudo)', 'Carboidrati', 354, 12, 73, 2], ['Mais dolce', 'Carboidrati', 96, 3.4, 19, 1.5],
+  ['Piadina', 'Carboidrati', 320, 9, 50, 9], ['Fette biscottate integrali', 'Carboidrati', 380, 12, 66, 6],
+  ['Gallette di riso', 'Carboidrati', 387, 8, 82, 3], ['Cereali integrali', 'Carboidrati', 370, 10, 70, 4],
+  ['Miele', 'Carboidrati', 304, 0.3, 82, 0], ['Marmellata', 'Carboidrati', 250, 0.4, 60, 0.1],
+  ['Zucchero', 'Carboidrati', 387, 0, 100, 0],
+  ["Olio extravergine d'oliva", 'Grassi', 884, 0, 0, 100], ['Burro', 'Grassi', 717, 0.9, 0.1, 81],
+  ['Avocado', 'Grassi', 160, 2, 9, 15], ['Noci', 'Grassi', 654, 15, 14, 65],
+  ['Mandorle', 'Grassi', 579, 21, 22, 50], ['Nocciole', 'Grassi', 628, 15, 17, 61],
+  ['Arachidi', 'Grassi', 567, 26, 16, 49], ['Burro di arachidi', 'Grassi', 588, 25, 20, 50],
+  ['Semi di chia', 'Grassi', 486, 17, 42, 31], ['Semi di lino', 'Grassi', 534, 18, 29, 42],
+  ['Olive', 'Grassi', 115, 0.8, 6, 11],
+  ['Insalata mista', 'Verdure', 15, 1.4, 2.9, 0.2], ['Pomodori', 'Verdure', 18, 0.9, 3.9, 0.2],
+  ['Zucchine', 'Verdure', 17, 1.2, 3.1, 0.3], ['Broccoli', 'Verdure', 34, 2.8, 6.6, 0.4],
+  ['Spinaci', 'Verdure', 23, 2.9, 3.6, 0.4], ['Carote', 'Verdure', 41, 0.9, 10, 0.2],
+  ['Peperoni', 'Verdure', 31, 1, 6, 0.3], ['Cetrioli', 'Verdure', 15, 0.7, 3.6, 0.1],
+  ['Melanzane', 'Verdure', 25, 1, 6, 0.2], ['Fagiolini', 'Verdure', 31, 1.8, 7, 0.2],
+  ['Cavolfiore', 'Verdure', 25, 1.9, 5, 0.3], ['Funghi', 'Verdure', 22, 3.1, 3.3, 0.3],
+  ['Cipolla', 'Verdure', 40, 1.1, 9, 0.1], ['Verdure grigliate miste', 'Verdure', 35, 1.5, 5, 1],
+  ['Lenticchie cotte', 'Legumi', 116, 9, 20, 0.4], ['Ceci cotti', 'Legumi', 164, 9, 27, 2.6],
+  ['Fagioli borlotti cotti', 'Legumi', 132, 8.9, 24, 0.5], ['Piselli', 'Legumi', 81, 5.4, 14, 0.4],
+  ['Edamame', 'Legumi', 121, 12, 9, 5],
+  ['Mela', 'Frutta', 52, 0.3, 14, 0.2], ['Banana', 'Frutta', 89, 1.1, 23, 0.3],
+  ['Arancia', 'Frutta', 47, 0.9, 12, 0.1], ['Pera', 'Frutta', 57, 0.4, 15, 0.1],
+  ['Fragole', 'Frutta', 32, 0.7, 7.7, 0.3], ['Mirtilli', 'Frutta', 57, 0.7, 14, 0.3],
+  ['Kiwi', 'Frutta', 61, 1.1, 15, 0.5], ['Ananas', 'Frutta', 50, 0.5, 13, 0.1],
+  ['Pesca', 'Frutta', 39, 0.9, 10, 0.3], ['Uva', 'Frutta', 69, 0.7, 18, 0.2],
+  ['Mango', 'Frutta', 60, 0.8, 15, 0.4], ['Frutta disidratata mista', 'Frutta', 300, 4, 65, 1],
+  ['Latte intero', 'Latticini', 61, 3.2, 4.8, 3.3], ['Latte parzialmente scremato', 'Latticini', 47, 3.4, 4.9, 1.6],
+  ['Yogurt greco 0%', 'Latticini', 59, 10, 3.6, 0.4], ['Yogurt greco intero', 'Latticini', 97, 9, 3.9, 5],
+  ['Yogurt bianco magro', 'Latticini', 42, 4.5, 5, 0.2], ['Skyr', 'Latticini', 63, 11, 4, 0.2],
+  ['Fiocchi di latte', 'Latticini', 98, 11, 3.4, 4.3], ['Ricotta vaccina', 'Latticini', 174, 11, 3, 13],
+  ['Mozzarella', 'Latticini', 280, 18, 2.2, 22], ['Parmigiano', 'Latticini', 431, 38, 0.1, 29],
+  ['Grana padano', 'Latticini', 398, 33, 0, 29], ['Formaggio spalmabile light', 'Latticini', 150, 8, 5, 11],
+  ['Feta', 'Latticini', 264, 14, 4, 21],
+  ['Cioccolato fondente 70%', 'Altro', 600, 8, 46, 43], ['Barretta proteica', 'Altro', 350, 35, 35, 9],
+  ['Passata di pomodoro', 'Altro', 29, 1.3, 5.5, 0.3], ['Pesto', 'Altro', 450, 5, 6, 45],
+  ['Maionese light', 'Altro', 260, 1, 9, 25], ['Ketchup', 'Altro', 112, 1.3, 26, 0.1],
+  ["Succo d'arancia", 'Altro', 45, 0.7, 10, 0.2], ['Caffè', 'Altro', 2, 0.3, 0, 0]
+];
+const ALIMENTO_BY_NAME = {};
+ALIMENTI.forEach(a => { ALIMENTO_BY_NAME[a[0].toLowerCase()] = a; });
+function mkAlimento(nome, grammi) {
+  const a = ALIMENTO_BY_NAME[String(nome || '').trim().toLowerCase()];
+  const g = Math.max(1, Math.min(2000, Math.round(parseFloat(String(grammi).replace(',', '.')) || 100)));
+  if (!a) return { nome: String(nome || '').slice(0, 60), grammi: g, kcal: 0, p: 0, c: 0, g: 0 };
+  const f = g / 100;
+  return { nome: a[0], grammi: g, kcal: Math.round(a[2] * f), p: Math.round(a[3] * f * 10) / 10, c: Math.round(a[4] * f * 10) / 10, g: Math.round(a[5] * f * 10) / 10 };
+}
+function totaliAlimenti(list) {
+  const t = { kcal: 0, p: 0, c: 0, g: 0 };
+  (list || []).forEach(a => { t.kcal += a.kcal || 0; t.p += a.p || 0; t.c += a.c || 0; t.g += a.g || 0; });
+  t.p = Math.round(t.p); t.c = Math.round(t.c); t.g = Math.round(t.g);
+  return t;
+}
+function fmtNum(n) { return String(Math.round(n * 10) / 10).replace('.', ','); }
+function pastiVuoti() {
+  return ['Colazione', 'Pranzo', 'Cena', 'Spuntino'].map(n => ({ nome: n, alimenti: [] }));
+}
+function emptyMealPlan(c) {
+  return {
+    titolo: 'Piano alimentare', kcalTarget: '', note: '', conAI: false, generataIl: today(),
+    giorni: [{ giorno: 'Giorno 1', pasti: pastiVuoti() }]
+  };
+}
+async function generateMealPlanAI(c, istruzioni) {
+  if (!AI_KEY) return null;
+  const profilo = [
+    'Cliente: ' + c.nome + ' ' + c.cognome + ', ' + (c.eta || '?') + ' anni, ' + (c.sesso === 'femminile' ? 'donna' : 'uomo'),
+    'Esperienza in palestra: ' + (c.esperienza || 'intermedio') + ', si allena ' + (c.giorni || 3) + ' giorni a settimana',
+    'Obiettivo: ' + (c.obiettivo || 'massa'),
+    c.focus ? 'Focus: ' + c.focus : '',
+    c.limitazioni ? 'Limitazioni/intolleranze da rispettare: ' + c.limitazioni : ''
+  ].filter(Boolean).join('\n');
+  const bloccoIstr = (istruzioni && istruzioni.trim()) ? '\n\nISTRUZIONI DEL TRAINER (da rispettare con priorità, anche su calorie, numero di pasti e alimenti da usare o evitare): ' + istruzioni.trim() : '';
+  const lista = ALIMENTI.map((a, i) => (i + 1) + ' ' + a[0]).join(', ');
+  const prompt = 'Sei un personal trainer esperto di alimentazione sportiva. Crea un piano alimentare settimanale (7 giorni) per questo cliente:\n\n' + profilo + bloccoIstr +
+    '\n\nUsa SOLO alimenti scelti da questa lista numerata (valori nutrizionali per 100 g già noti al sistema):\n' + lista +
+    '\n\nRegole: 4 pasti al giorno (Colazione, Pranzo, Cena, Spuntino) salvo diverse istruzioni del trainer; quantità in grammi realistiche per un adulto (pasta/riso secchi 70-120 g, carne/pesce 120-200 g, olio 5-15 g, verdure 150-250 g, frutta 120-200 g); varia gli alimenti tra i giorni; calorie giornaliere coerenti con obiettivo e istruzioni (se il trainer indica le kcal, rispetta quelle); proteine adeguate all\'obiettivo.' +
+    '\n\nRispondi SOLO con JSON valido, senza markdown, in questo formato compatto: {"titolo":"Piano alimentare","kcal":2000,"note":"consigli brevi per il cliente","giorni":[{"giorno":"Lunedì","pasti":[{"nome":"Colazione","alimenti":[[12,80],[30,200]]}]}]} dove ogni alimento è [numero in lista, grammi].';
+  const ai = await aiChatJSON(prompt, 3500);
+  const giorni = [];
+  (ai.giorni || []).slice(0, 7).forEach(gd => {
+    const pasti = [];
+    (gd.pasti || []).slice(0, 6).forEach(ps => {
+      const alimenti = [];
+      (ps.alimenti || []).forEach(pair => {
+        if (!Array.isArray(pair)) return;
+        const a = ALIMENTI[parseInt(pair[0], 10) - 1];
+        if (a) alimenti.push(mkAlimento(a[0], pair[1]));
+      });
+      if (alimenti.length) pasti.push({ nome: String(ps.nome || 'Pasto').slice(0, 40), alimenti });
+    });
+    if (pasti.length) giorni.push({ giorno: String(gd.giorno || 'Giorno').slice(0, 30), pasti });
+  });
+  if (!giorni.length) throw new Error('L\'AI non ha prodotto un piano valido: riprova.');
+  return {
+    titolo: String(ai.titolo || 'Piano alimentare').slice(0, 80),
+    kcalTarget: ai.kcal ? String(ai.kcal).slice(0, 10) : '',
+    note: String(ai.note || '').slice(0, 1000),
+    conAI: true, generataIl: today(), giorni
+  };
+}
+function mealPlanHtml(mp) {
+  if (!mp) return '';
+  let h = '<div class="card"><h3>🍽 ' + esc(mp.titolo || 'Piano alimentare') + '</h3>';
+  if (mp.kcalTarget) h += '<p><strong>Obiettivo: circa ' + esc(mp.kcalTarget) + ' kcal al giorno</strong></p>';
+  if (mp.note) h += '<p>' + esc(mp.note) + '</p>';
+  (mp.giorni || []).forEach(gd => {
+    const totGiorno = totaliAlimenti([].concat.apply([], (gd.pasti || []).map(p => p.alimenti || [])));
+    h += '<h4 style="margin:14px 0 6px">' + esc(gd.giorno) + ' <small style="color:#3c5546">· ' + totGiorno.kcal + ' kcal · Proteine ' + totGiorno.p + ' g · Carboidrati ' + totGiorno.c + ' g · Grassi ' + totGiorno.g + ' g</small></h4>';
+    (gd.pasti || []).forEach(ps => {
+      const t = totaliAlimenti(ps.alimenti);
+      h += '<div style="border:1px solid #d8e6d8;border-radius:10px;padding:8px 10px;margin:6px 0"><strong>' + esc(ps.nome) + '</strong> <small style="color:#3c5546">' + t.kcal + ' kcal · P ' + t.p + ' g · C ' + t.c + ' g · G ' + t.g + ' g</small>';
+      if ((ps.alimenti || []).length) {
+        h += '<ul style="margin:6px 0 2px;padding-left:18px">' + ps.alimenti.map(a => '<li>' + esc(a.nome) + ' — <strong>' + a.grammi + ' g</strong> <small style="color:#3c5546">(' + a.kcal + ' kcal)</small></li>').join('') + '</ul>';
+      } else h += '<p style="margin:4px 0;color:#3c5546">Nessun alimento.</p>';
+      h += '</div>';
+    });
+  });
+  h += '<p style="font-size:.85em;color:#3c5546">Indicazioni alimentari generali del tuo trainer: non sostituiscono il parere di un medico, dietista o biologo nutrizionista. Per patologie, intolleranze o esigenze specifiche rivolgiti a un professionista della nutrizione.</p></div>';
+  return h;
+}
+function mealPlanEditor(mp, c) {
+  if (!mp) return '';
+  const datalist = '<datalist id="alimenti-list">' + ALIMENTI.map(a => '<option value="' + esc(a[0]) + '">' + esc(a[1]) + ' · ' + a[2] + ' kcal/100 g</option>').join('') + '</datalist>';
+  let h = datalist;
+  h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-proprieta" style="border:1px solid #cfe0cf;border-radius:10px;padding:10px;margin:10px 0"><h4 style="margin-top:0">Proprietà piano alimentare</h4>'
+    + '<label>Titolo <input name="titolo" value="' + esc(mp.titolo || 'Piano alimentare') + '"></label>'
+    + '<label>Kcal obiettivo al giorno <input name="kcalTarget" value="' + esc(mp.kcalTarget || '') + '" placeholder="Es. 2000"></label>'
+    + '<label>Note / consigli per il cliente <textarea name="note" rows="3">' + esc(mp.note || '') + '</textarea></label>'
+    + '<button class="sec">Salva proprietà piano</button></form>';
+  (mp.giorni || []).forEach((gd, gi) => {
+    const totGiorno = totaliAlimenti([].concat.apply([], (gd.pasti || []).map(p => p.alimenti || [])));
+    h += '<div style="border:1px solid #cfe0cf;border-radius:10px;padding:10px;margin:10px 0">'
+      + '<form method="post" action="/trainer/clienti/' + c.id + '/piano-modifica" style="display:flex;gap:6px;align-items:end;flex-wrap:wrap">'
+      + '<input type="hidden" name="giorno" value="' + gi + '">'
+      + '<label style="flex:1;min-width:140px">Giorno <input name="nomeGiorno" value="' + esc(gd.giorno) + '"></label>'
+      + '<button class="sec" name="azione" value="rinomina-giorno">Salva nome</button>'
+      + '<button class="sec" name="azione" value="duplica-giorno">Duplica giorno</button>'
+      + '<button class="sec" name="azione" value="rimuovi-giorno" onclick="return confirm(\'Eliminare questo giorno del piano?\')">Elimina giorno</button></form>'
+      + '<p style="margin:6px 0"><strong>Totale giorno: ' + totGiorno.kcal + ' kcal</strong> · Proteine ' + totGiorno.p + ' g · Carboidrati ' + totGiorno.c + ' g · Grassi ' + totGiorno.g + ' g</p>';
+    (gd.pasti || []).forEach((ps, pi) => {
+      const t = totaliAlimenti(ps.alimenti);
+      h += '<div style="border:1px solid #d8e6d8;border-radius:10px;padding:8px 10px;margin:8px 0">'
+        + '<form method="post" action="/trainer/clienti/' + c.id + '/piano-modifica" style="display:flex;gap:6px;align-items:end;flex-wrap:wrap">'
+        + '<input type="hidden" name="giorno" value="' + gi + '"><input type="hidden" name="pasto" value="' + pi + '">'
+        + '<label style="flex:1;min-width:120px">Pasto <input name="nomePasto" value="' + esc(ps.nome) + '"></label>'
+        + '<button class="sec" name="azione" value="rinomina-pasto">Salva nome</button>'
+        + '<button class="sec" name="azione" value="rimuovi-pasto" onclick="return confirm(\'Eliminare questo pasto?\')">Elimina pasto</button></form>'
+        + '<p style="margin:4px 0;color:#3c5546">' + t.kcal + ' kcal · P ' + t.p + ' g · C ' + t.c + ' g · G ' + t.g + ' g</p>';
+      (ps.alimenti || []).forEach((a, ai2) => {
+        h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-modifica" style="display:flex;gap:6px;align-items:end;flex-wrap:wrap;margin:4px 0">'
+          + '<input type="hidden" name="giorno" value="' + gi + '"><input type="hidden" name="pasto" value="' + pi + '"><input type="hidden" name="idx" value="' + ai2 + '">'
+          + '<span style="flex:1;min-width:150px"><strong>' + esc(a.nome) + '</strong> <small style="color:#3c5546">' + a.kcal + ' kcal · P ' + fmtNum(a.p) + ' · C ' + fmtNum(a.c) + ' · G ' + fmtNum(a.g) + '</small></span>'
+          + '<label>Grammi <input name="grammi" type="number" min="1" max="2000" value="' + a.grammi + '" style="width:80px"></label>'
+          + '<button class="sec" name="azione" value="grammi">Salva</button>'
+          + '<button class="sec" name="azione" value="rimuovi-alimento">✕</button></form>';
+      });
+      h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-modifica" style="display:flex;gap:6px;align-items:end;flex-wrap:wrap;margin-top:6px">'
+        + '<input type="hidden" name="giorno" value="' + gi + '"><input type="hidden" name="pasto" value="' + pi + '">'
+        + '<label style="flex:1;min-width:160px">Aggiungi alimento (scrivi per cercare) <input name="alimento" list="alimenti-list" placeholder="Es. petto di pollo, riso, yogurt greco..."></label>'
+        + '<label>Grammi <input name="grammi" type="number" min="1" max="2000" value="100" style="width:80px"></label>'
+        + '<button class="sec" name="azione" value="aggiungi-alimento">＋ Aggiungi</button></form>';
+      h += '</div>';
+    });
+    h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-modifica"><input type="hidden" name="giorno" value="' + gi + '"><button class="sec" name="azione" value="aggiungi-pasto">＋ Aggiungi pasto</button></form>';
+    h += '</div>';
+  });
+  h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-modifica"><button class="sec" name="azione" value="aggiungi-giorno">＋ Aggiungi giorno</button></form>';
+  return h;
+}
+function mealPlanSection(c) {
+  const mp = db.mealPlans[c.id];
+  let h = '<div class="card"><h3>Piano alimentare</h3>';
+  if (AI_KEY) {
+    h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-ai"><label>Istruzioni per l\'AI (facoltativo): scrivi tu come vuoi il piano</label>'
+      + '<textarea name="istruzioni" rows="3" maxlength="1000" placeholder="Es.: 2200 kcal, proteico per massa, 4 pasti, senza lattosio, pesce solo 2 volte a settimana"></textarea>'
+      + '<button>Genera piano alimentare con AI</button></form>'
+      + '<p style="font-size:.9em;color:#3c5546">L\'AI crea 7 giorni con calorie e macro calcolati; poi puoi correggere tutto a mano qui sotto.</p>';
+  }
+  h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-vuoto" onsubmit="return confirm(\'Creare un piano alimentare vuoto da zero? Sostituisce il piano attuale: poi lo componi tu alimento per alimento.\')"><button class="sec">Crea piano alimentare da zero (lo compongo io)</button></form>';
+  if (mp) {
+    h += mealPlanEditor(mp, c);
+    h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-elimina" onsubmit="return confirm(\'Eliminare il piano alimentare di questo cliente?\')"><button class="sec">Elimina piano alimentare</button></form>';
+  } else {
+    h += '<p>Nessun piano alimentare per questo cliente.</p>';
+  }
+  h += '</div>';
+  return h;
+}
+
 function trainerClient(c) {
   const p = db.plans[c.id];
   if (p) ensureProps(p, c);
@@ -954,6 +1165,7 @@ function trainerClient(c) {
   ${p ? planHtml(p, c.sesso, false) : '<p>Nessuna scheda generata.</p>'}
   ${p ? planEditor(p, c) : ''}
   <h4>Modifica scheda (testo)</h4><form method="post" action="/trainer/clienti/${c.id}/scheda-testo"><label>Testo scheda<textarea name="testo" rows="12">${esc(p && p.testoLibero ? p.testoLibero : planToText(p))}</textarea></label><button class="sec">Salva testo scheda</button></form></div>
+  ${mealPlanSection(c)}
   <div class="card"><h3>Allenamenti registrati dal cliente</h3>${logs.length ? logs.map(l => `<p>${esc(l.data)} — ${esc(l.testo)} ${l.carichi ? '· Carichi: ' + esc(l.carichi) : ''}</p>`).join('') : '<p>Nessun allenamento registrato.</p>'}</div>
   <div class="card"><h3>Misure del cliente</h3>${meas.length ? meas.map(m => `<p>${esc(m.data)} — Peso: ${esc(m.peso)} kg · Massa grassa: ${esc(m.massa)}%</p>`).join('') : '<p>Nessuna misura registrata.</p>'}</div>
   <div class="card"><h3>Messaggi</h3>${msgs.length ? msgs.map(m => `<p><strong>${m.da === 'cliente' ? 'Cliente' : 'Trainer'}:</strong> ${esc(m.testo)} <small>(${esc(m.data)})</small></p>`).join('') : '<p>Nessun messaggio.</p>'}
@@ -983,6 +1195,7 @@ function clientHome(c) {
   const msgs = db.messages.filter(m => m.clientId === c.id).slice().reverse();
   return layout('La mia scheda', `<div class="card"><h2>Ciao ${esc(c.nome)}!</h2><p>Questa è la tua area personale: vedi solo la tua scheda.</p></div>
   ${planHtmlCliente(p, c.sesso, c.nome + ' ' + c.cognome)}
+  ${db.mealPlans[c.id] ? mealPlanHtml(db.mealPlans[c.id]) : ''}
   <div class="card"><h3>Registra un allenamento</h3><form method="post" action="/app/allenamento"><label>Cosa hai allenato<input name="testo" required placeholder="Es. Giorno 1 completato"></label><label>Carichi usati<input name="carichi" placeholder="Es. Panca 40 kg, Squat 60 kg"></label><button>Salva allenamento</button></form></div>
   <div class="card"><h3>Registra le misure</h3><form method="post" action="/app/misure"><div class="row"><div><label>Peso (kg)<input name="peso"></label></div><div><label>Massa grassa %<input name="massa"></label></div></div><button>Salva misure</button></form></div>
   <div class="card"><h3>Messaggi con il trainer</h3>${msgs.length ? msgs.map(m => `<p><strong>${m.da === 'cliente' ? 'Tu' : 'Trainer'}:</strong> ${esc(m.testo)} <small>(${esc(m.data)})</small></p>`).join('') : '<p>Nessun messaggio.</p>'}
@@ -1015,14 +1228,14 @@ const server = http.createServer(async (req, res) => {
       if (pth === '/trainer' && req.method === 'GET') return send(res, 200, trainerHome());
       if (pth === '/trainer/esercizi' && req.method === 'GET') return send(res, 200, exerciseLibrary());
       if (pth === '/trainer/clienti' && req.method === 'POST') { const b = await parseBody(req); const c = Object.assign({ id: id(), codice: code() }, readClientForm(b)); db.clients.push(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
-      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|genera-ai|scheda-testo|scheda-esercizio|scheda-aggiungi|scheda-vuota|scheda-giorno|scheda-proprieta|stampa|messaggio))?$/);
+      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|genera-ai|scheda-testo|scheda-esercizio|scheda-aggiungi|scheda-vuota|scheda-giorno|scheda-proprieta|stampa|messaggio|piano-ai|piano-vuoto|piano-elimina|piano-proprieta|piano-modifica))?$/);
       if (m) {
         const c = db.clients.find(x => x.id === m[1]); if (!c) return send(res, 404, layout('Non trovato', '<div class="card">Cliente non trovato.</div>', 'Trainer'));
         const act = m[3];
         if (!act && req.method === 'GET') { db.messages.forEach(x => { if (x.clientId === c.id && x.da === 'cliente') x.letto = true; }); saveDb(); return send(res, 200, trainerClient(c)); }
         if (!act && req.method === 'POST') { Object.assign(c, readClientForm(await parseBody(req))); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'codice') { c.codice = code(); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
-        if (act === 'elimina') { db.clients = db.clients.filter(x => x.id !== c.id); delete db.plans[c.id]; db.logs = db.logs.filter(x => x.clientId !== c.id); db.measurements = db.measurements.filter(x => x.clientId !== c.id); db.messages = db.messages.filter(x => x.clientId !== c.id); saveDb(); return redirect(res, '/trainer'); }
+        if (act === 'elimina') { db.clients = db.clients.filter(x => x.id !== c.id); delete db.plans[c.id]; delete db.mealPlans[c.id]; db.logs = db.logs.filter(x => x.clientId !== c.id); db.measurements = db.measurements.filter(x => x.clientId !== c.id); db.messages = db.messages.filter(x => x.clientId !== c.id); saveDb(); return redirect(res, '/trainer'); }
         if (act === 'stampa' && req.method === 'GET') { const p = db.plans[c.id]; if (!p) return redirect(res, '/trainer/clienti/' + c.id); ensureProps(p, c); return send(res, 200, printPlan(c, p)); }
         if (act === 'scheda-proprieta') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur) { ensureProps(cur, c); if ((b.titolo || '').trim()) cur.titolo = b.titolo.trim().slice(0, 80); if (LIVELLI_SCHEDA.includes(b.livello)) cur.livello = b.livello; if (OBIETTIVI_SCHEDA.includes(b.obiettivoScheda)) cur.obiettivoScheda = b.obiettivoScheda; cur.commenti = (b.commenti || '').slice(0, 2000); db.plans[c.id] = cur; saveDb(); } return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'genera') { db.plans[c.id] = generatePlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
@@ -1032,6 +1245,22 @@ const server = http.createServer(async (req, res) => {
         if (act === 'scheda-vuota') { db.plans[c.id] = emptyPlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'scheda-giorno') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10); if (b.azione === 'aggiungi') { cur.giorni.push({ giorno: 'Giorno ' + (cur.giorni.length + 1), focus: (b.focus || '').trim() || 'Da definire', esercizi: [] }); } else if (cur.giorni[gi]) { if (b.azione === 'focus') { cur.giorni[gi].focus = (b.focus || '').trim() || cur.giorni[gi].focus; } else if (b.azione === 'rimuovi-giorno') { cur.giorni.splice(gi, 1); cur.giorni.forEach((d2, i2) => { d2.giorno = 'Giorno ' + (i2 + 1); }); } } delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'scheda-testo') { const b = await parseBody(req); const cur = db.plans[c.id] || generatePlan(c); cur.testoLibero = b.testo || ''; cur.riepilogo = (b.testo || '').split('\n')[0] || cur.riepilogo; db.plans[c.id] = cur; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'piano-ai') { try { const bP = await parseBody(req); const mp = await generateMealPlanAI(c, String(bP.istruzioni || '').slice(0, 1000)); if (!mp) return send(res, 400, layout('AI non configurata', '<div class="card"><h2>AI non configurata</h2><p>Manca la chiave del servizio AI nelle impostazioni del server su Render.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); db.mealPlans[c.id] = mp; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); } catch (e) { return send(res, 502, layout('Piano alimentare AI non riuscito', '<div class="card"><h2>Generazione piano alimentare con AI non riuscita</h2><p>' + esc(e.message || 'Errore del servizio AI') + '</p><p>Il piano precedente non è stato toccato. Puoi riprovare o comporlo a mano.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); } }
+        if (act === 'piano-vuoto') { db.mealPlans[c.id] = emptyMealPlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'piano-elimina') { delete db.mealPlans[c.id]; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'piano-proprieta') { const b = await parseBody(req); const mp = db.mealPlans[c.id]; if (mp) { if ((b.titolo || '').trim()) mp.titolo = b.titolo.trim().slice(0, 80); mp.kcalTarget = (b.kcalTarget || '').trim().slice(0, 10); mp.note = (b.note || '').trim().slice(0, 1000); saveDb(); } return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'piano-modifica') { const b = await parseBody(req); const mp = db.mealPlans[c.id]; if (mp && mp.giorni) { const gi = parseInt(b.giorno, 10), pi = parseInt(b.pasto, 10), ai2 = parseInt(b.idx, 10); const gd = mp.giorni[gi]; const ps = gd && gd.pasti ? gd.pasti[pi] : null;
+          if (b.azione === 'aggiungi-giorno') mp.giorni.push({ giorno: 'Giorno ' + (mp.giorni.length + 1), pasti: pastiVuoti() });
+          else if (b.azione === 'duplica-giorno' && gd) mp.giorni.splice(gi + 1, 0, JSON.parse(JSON.stringify(gd)));
+          else if (b.azione === 'rimuovi-giorno' && gd && mp.giorni.length > 1) mp.giorni.splice(gi, 1);
+          else if (b.azione === 'rinomina-giorno' && gd && (b.nomeGiorno || '').trim()) gd.giorno = b.nomeGiorno.trim().slice(0, 30);
+          else if (b.azione === 'aggiungi-pasto' && gd) gd.pasti.push({ nome: 'Spuntino', alimenti: [] });
+          else if (b.azione === 'rimuovi-pasto' && gd && gd.pasti.length > 1) gd.pasti.splice(pi, 1);
+          else if (b.azione === 'rinomina-pasto' && ps && (b.nomePasto || '').trim()) ps.nome = b.nomePasto.trim().slice(0, 40);
+          else if (b.azione === 'aggiungi-alimento' && ps && (b.alimento || '').trim()) ps.alimenti.push(mkAlimento(b.alimento, b.grammi));
+          else if (b.azione === 'rimuovi-alimento' && ps && ps.alimenti[ai2]) ps.alimenti.splice(ai2, 1);
+          else if (b.azione === 'grammi' && ps && ps.alimenti[ai2]) ps.alimenti[ai2] = mkAlimento(ps.alimenti[ai2].nome, b.grammi);
+          saveDb(); } return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'messaggio') { const b = await parseBody(req); if (b.testo) db.messages.push({ id: id(), clientId: c.id, da: 'trainer', testo: b.testo, data: today(), letto: true }); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
       }
       return send(res, 404, layout('Non trovato', '<div class="card">Pagina non trovata.</div>', 'Trainer'));
