@@ -1019,7 +1019,56 @@ function emptyMealPlan(c) {
     giorni: [{ giorno: 'Giorno 1', pasti: pastiVuoti() }]
   };
 }
-async function generateMealPlanAI(c, istruzioni) {
+function parseTargetAlimentare(istruzioni, kcalForm, protForm) {
+  let kcal = parseInt(kcalForm, 10) || 0;
+  let prot = parseInt(protForm, 10) || 0;
+  const t = String(istruzioni || '').toLowerCase();
+  if (!kcal) { const m = t.match(/(\d{3,4})\s*(kcal|calorie|cal)\b/); if (m) kcal = parseInt(m[1], 10); }
+  if (!prot) { const m = t.match(/(\d{2,3})\s*(g|gr|grammi)?\s*(di\s+)?proteine/) || t.match(/proteine[^\d]{0,12}(\d{2,3})/); if (m) prot = parseInt(m[1], 10); }
+  if (kcal && (kcal < 800 || kcal > 6000)) kcal = 0;
+  if (prot && (prot < 30 || prot > 400)) prot = 0;
+  return { kcal, prot };
+}
+function calibraGiorno(gd, kcalTarget, protTarget) {
+  // Scala i grammi del giorno per centrare kcal (e proteine) richieste dal trainer.
+  for (let iter = 0; iter < 3; iter++) {
+    const tutti = [];
+    gd.pasti.forEach(ps => ps.alimenti.forEach(a => tutti.push(a)));
+    const tot = totaliAlimenti(tutti);
+    if (!tot.kcal) return;
+    const errK = kcalTarget ? Math.abs(tot.kcal - kcalTarget) / kcalTarget : 0;
+    const errP = protTarget ? Math.abs(tot.p - protTarget) / protTarget : 0;
+    if (errK < 0.02 && errP < 0.04) return;
+    // Gruppo A: alimenti proteici (proteine >= 35% delle kcal); gruppo B: il resto.
+    let kA = 0, pA = 0, kB = 0, pB = 0;
+    tutti.forEach(a => {
+      if (a.kcal > 0 && (a.p * 4) / a.kcal >= 0.35) { kA += a.kcal; pA += a.p; }
+      else { kB += a.kcal; pB += a.p; }
+    });
+    let x = 1, y = 1;
+    if (kcalTarget && protTarget && kA > 0 && kB > 0) {
+      const det = kA * pB - kB * pA;
+      if (Math.abs(det) > 1) {
+        x = (kcalTarget * pB - kB * protTarget) / det;
+        y = (kA * protTarget - kcalTarget * pA) / det;
+      } else { x = y = kcalTarget / tot.kcal; }
+    } else if (kcalTarget) {
+      x = y = kcalTarget / tot.kcal;
+    } else if (protTarget && tot.p > 0) {
+      x = protTarget / tot.p; y = 1;
+    }
+    x = Math.max(0.35, Math.min(2.4, x));
+    y = Math.max(0.35, Math.min(2.4, y));
+    gd.pasti.forEach(ps => {
+      ps.alimenti = ps.alimenti.map(a => {
+        const f = (a.kcal > 0 && (a.p * 4) / a.kcal >= 0.35) ? x : y;
+        const g = Math.max(5, Math.round((a.grammi * f) / 5) * 5);
+        return mkAlimento(a.nome, g);
+      });
+    });
+  }
+}
+async function generateMealPlanAI(c, istruzioni, kcalForm, protForm) {
   if (!AI_KEY) return null;
   const profilo = [
     'Cliente: ' + c.nome + ' ' + c.cognome + ', ' + (c.eta || '?') + ' anni, ' + (c.sesso === 'femminile' ? 'donna' : 'uomo'),
@@ -1030,7 +1079,9 @@ async function generateMealPlanAI(c, istruzioni) {
   ].filter(Boolean).join('\n');
   const bloccoIstr = (istruzioni && istruzioni.trim()) ? '\n\nISTRUZIONI DEL TRAINER (da rispettare con priorità, anche su calorie, numero di pasti e alimenti da usare o evitare): ' + istruzioni.trim() : '';
   const lista = ALIMENTI.map((a, i) => (i + 1) + ' ' + a[0]).join(', ');
-  const prompt = 'Sei un personal trainer esperto di alimentazione sportiva. Crea un piano alimentare settimanale (7 giorni) per questo cliente:\n\n' + profilo + bloccoIstr +
+  const target = parseTargetAlimentare(istruzioni, kcalForm, protForm);
+  const bloccoTarget = (target.kcal || target.prot) ? '\n\nOBIETTIVO NUMERICO OBBLIGATORIO per OGNI giorno: ' + (target.kcal ? target.kcal + ' kcal totali' : '') + (target.kcal && target.prot ? ' e ' : '') + (target.prot ? target.prot + ' g di proteine totali' : '') + '. Calcola le quantità in grammi in modo che la somma della giornata si avvicini il più possibile a questi valori.' : '';
+  const prompt = 'Sei un personal trainer esperto di alimentazione sportiva. Crea un piano alimentare settimanale (7 giorni) per questo cliente:\n\n' + profilo + bloccoIstr + bloccoTarget +
     '\n\nUsa SOLO alimenti scelti da questa lista numerata (valori nutrizionali per 100 g già noti al sistema):\n' + lista +
     '\n\nRegole: 4 pasti al giorno (Colazione, Pranzo, Cena, Spuntino) salvo diverse istruzioni del trainer; quantità in grammi realistiche per un adulto (pasta/riso secchi 70-120 g, carne/pesce 120-200 g, olio 5-15 g, verdure 150-250 g, frutta 120-200 g); varia gli alimenti tra i giorni; calorie giornaliere coerenti con obiettivo e istruzioni (se il trainer indica le kcal, rispetta quelle); proteine adeguate all\'obiettivo.' +
     '\n\nRispondi SOLO con JSON valido, senza markdown, in questo formato compatto: {"titolo":"Piano alimentare","kcal":2000,"note":"consigli brevi per il cliente","giorni":[{"giorno":"Lunedì","pasti":[{"nome":"Colazione","alimenti":[[12,80],[30,200]]}]}]} dove ogni alimento è [numero in lista, grammi].';
@@ -1050,9 +1101,10 @@ async function generateMealPlanAI(c, istruzioni) {
     if (pasti.length) giorni.push({ giorno: String(gd.giorno || 'Giorno').slice(0, 30), pasti });
   });
   if (!giorni.length) throw new Error('L\'AI non ha prodotto un piano valido: riprova.');
+  if (target.kcal || target.prot) giorni.forEach(gd => calibraGiorno(gd, target.kcal, target.prot));
   return {
     titolo: String(ai.titolo || 'Piano alimentare').slice(0, 80),
-    kcalTarget: ai.kcal ? String(ai.kcal).slice(0, 10) : '',
+    kcalTarget: target.kcal ? String(target.kcal) : (ai.kcal ? String(ai.kcal).slice(0, 10) : ''),
     note: String(ai.note || '').slice(0, 1000),
     conAI: true, generataIl: today(), giorni
   };
@@ -1131,8 +1183,11 @@ function mealPlanSection(c) {
   let h = '<div class="card"><h3>Piano alimentare</h3>';
   if (AI_KEY) {
     h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-ai"><label>Istruzioni per l\'AI (facoltativo): scrivi tu come vuoi il piano</label>'
-      + '<textarea name="istruzioni" rows="3" maxlength="1000" placeholder="Es.: 2200 kcal, proteico per massa, 4 pasti, senza lattosio, pesce solo 2 volte a settimana"></textarea>'
+      + '<textarea name="istruzioni" rows="3" maxlength="1000" placeholder="Es.: 2600 kcal, 180 g di proteine, 4 pasti, senza lattosio, pesce solo 2 volte a settimana"></textarea>'
+      + '<div class="row"><div><label>Kcal al giorno (facoltativo) <input name="kcalTarget" type="number" min="800" max="6000" placeholder="Es. 2600"></label></div>'
+      + '<div><label>Proteine g al giorno (facoltativo) <input name="protTarget" type="number" min="30" max="400" placeholder="Es. 180"></label></div></div>'
       + '<button>Genera piano alimentare con AI</button></form>'
+      + '<p style="font-size:.9em;color:#3c5546">Se indichi kcal e proteine (nei campi o nelle istruzioni), il sistema regola le quantità in grammi per centrarle in ogni giornata.</p>'
       + '<p style="font-size:.9em;color:#3c5546">L\'AI crea 7 giorni con calorie e macro calcolati; poi puoi correggere tutto a mano qui sotto.</p>';
   }
   h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-vuoto" onsubmit="return confirm(\'Creare un piano alimentare vuoto da zero? Sostituisce il piano attuale: poi lo componi tu alimento per alimento.\')"><button class="sec">Crea piano alimentare da zero (lo compongo io)</button></form>';
@@ -1245,7 +1300,7 @@ const server = http.createServer(async (req, res) => {
         if (act === 'scheda-vuota') { db.plans[c.id] = emptyPlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'scheda-giorno') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10); if (b.azione === 'aggiungi') { cur.giorni.push({ giorno: 'Giorno ' + (cur.giorni.length + 1), focus: (b.focus || '').trim() || 'Da definire', esercizi: [] }); } else if (cur.giorni[gi]) { if (b.azione === 'focus') { cur.giorni[gi].focus = (b.focus || '').trim() || cur.giorni[gi].focus; } else if (b.azione === 'rimuovi-giorno') { cur.giorni.splice(gi, 1); cur.giorni.forEach((d2, i2) => { d2.giorno = 'Giorno ' + (i2 + 1); }); } } delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'scheda-testo') { const b = await parseBody(req); const cur = db.plans[c.id] || generatePlan(c); cur.testoLibero = b.testo || ''; cur.riepilogo = (b.testo || '').split('\n')[0] || cur.riepilogo; db.plans[c.id] = cur; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
-        if (act === 'piano-ai') { try { const bP = await parseBody(req); const mp = await generateMealPlanAI(c, String(bP.istruzioni || '').slice(0, 1000)); if (!mp) return send(res, 400, layout('AI non configurata', '<div class="card"><h2>AI non configurata</h2><p>Manca la chiave del servizio AI nelle impostazioni del server su Render.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); db.mealPlans[c.id] = mp; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); } catch (e) { return send(res, 502, layout('Piano alimentare AI non riuscito', '<div class="card"><h2>Generazione piano alimentare con AI non riuscita</h2><p>' + esc(e.message || 'Errore del servizio AI') + '</p><p>Il piano precedente non è stato toccato. Puoi riprovare o comporlo a mano.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); } }
+        if (act === 'piano-ai') { try { const bP = await parseBody(req); const mp = await generateMealPlanAI(c, String(bP.istruzioni || '').slice(0, 1000), bP.kcalTarget, bP.protTarget); if (!mp) return send(res, 400, layout('AI non configurata', '<div class="card"><h2>AI non configurata</h2><p>Manca la chiave del servizio AI nelle impostazioni del server su Render.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); db.mealPlans[c.id] = mp; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); } catch (e) { return send(res, 502, layout('Piano alimentare AI non riuscito', '<div class="card"><h2>Generazione piano alimentare con AI non riuscita</h2><p>' + esc(e.message || 'Errore del servizio AI') + '</p><p>Il piano precedente non è stato toccato. Puoi riprovare o comporlo a mano.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); } }
         if (act === 'piano-vuoto') { db.mealPlans[c.id] = emptyMealPlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'piano-elimina') { delete db.mealPlans[c.id]; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'piano-proprieta') { const b = await parseBody(req); const mp = db.mealPlans[c.id]; if (mp) { if ((b.titolo || '').trim()) mp.titolo = b.titolo.trim().slice(0, 80); mp.kcalTarget = (b.kcalTarget || '').trim().slice(0, 10); mp.note = (b.note || '').trim().slice(0, 1000); saveDb(); } return redirect(res, '/trainer/clienti/' + c.id); }
