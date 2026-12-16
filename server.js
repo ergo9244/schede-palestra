@@ -243,11 +243,22 @@ function emptyPlan(c) {
   for (let i = 0; i < days; i++) giorni.push({ giorno: 'Giorno ' + (i + 1), focus: 'Da definire', esercizi: [] });
   return { generataIl: today(), schema: 'Manuale', riepilogo: 'Scheda personalizzata preparata dal tuo trainer per ' + c.nome + ' ' + c.cognome + '.', giorni };
 }
+function aiRetryMs(msg, headers) {
+  const ra = headers && headers.get && headers.get('retry-after');
+  if (ra && !isNaN(parseFloat(ra))) return Math.round(parseFloat(ra) * 1000);
+  const m = String(msg || '').match(/try again in\s+([\d.]+)\s*(ms|s|m)\b/i);
+  if (m) { const v = parseFloat(m[1]); return Math.round(m[2].toLowerCase() === 'ms' ? v : m[2].toLowerCase() === 'm' ? v * 60000 : v * 1000); }
+  return 20000;
+}
 async function aiChatJSON(prompt, maxTokens, models) {
+  const base = (models && models.length) ? models : AI_MODELS;
+  const seq = [base[0], base[1] || AI_MODELS.find(m => m !== base[0]) || base[0], base[0]];
+  const inizio = Date.now();
   let lastStatus = 0, lastErr = '';
-  for (const model of (models || AI_MODELS)) {
+  for (let tentativo = 0; tentativo < seq.length; tentativo++) {
+    const model = seq[tentativo];
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 90000);
+    const timer = setTimeout(() => ctrl.abort(), 60000);
     try {
       const body = { model, temperature: 0.7, max_tokens: maxTokens, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Rispondi solo con JSON valido, senza markdown.' }, { role: 'user', content: prompt }] };
       if (GROQ_KEY) body.reasoning_effort = 'low';
@@ -257,7 +268,17 @@ async function aiChatJSON(prompt, maxTokens, models) {
         body: JSON.stringify(body)
       });
       lastStatus = r.status;
-      if (!r.ok) { try { const e = await r.json(); lastErr = (e.error && e.error.message) || ''; } catch (e) {} continue; }
+      if (!r.ok) {
+        try { const e = await r.json(); lastErr = (e.error && e.error.message) || ''; } catch (e) {}
+        if (r.status === 413) break;
+        if (r.status === 429 && tentativo < seq.length - 1) {
+          const attesa = Math.min(aiRetryMs(lastErr, r.headers) + 1500, 70000);
+          if (Date.now() - inizio + attesa > 100000) break;
+          await new Promise(res => setTimeout(res, attesa));
+          continue;
+        }
+        continue;
+      }
       const data = await r.json();
       const txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
       if (!txt) { lastErr = 'risposta vuota'; continue; }
@@ -268,6 +289,7 @@ async function aiChatJSON(prompt, maxTokens, models) {
       lastErr = e.message || '';
     } finally { clearTimeout(timer); }
   }
+  if (lastStatus === 429) { const err = new Error('L\u2019AI \u00e8 momentaneamente al limite gratuito: riprova tra un minuto.'); err.status = 429; throw err; }
   const err = new Error('Servizio AI: risposta ' + (lastStatus || 'non riuscita') + (lastErr ? ' \u2014 ' + lastErr : ''));
   err.status = lastStatus;
   throw err;
@@ -287,7 +309,7 @@ async function generatePlanAIPerGiorno(c, days, sch, cand, numOf, profilo) {
       + '\nUsa SOLO esercizi di questa lista, indicandoli con il loro NUMERO (5-8 esercizi, in ordine: fondamentali, complementari, isolamento, core per ultimo):\n' + lista
       + '\n\nRegole: serie, ripetizioni e recuperi coerenti con lo schema ' + sch.label + ' (riferimento ' + sch.sets + ' serie, ' + sch.reps + ' ripetizioni, recupero ' + sch.rest + ', adattabili per esercizio); se il gruppo \u00e8 spinta includi almeno un esercizio per i tricipiti, se \u00e8 trazione almeno uno per i bicipiti; rispetta focus e limitazioni del cliente.'
       + '\n\nRispondi SOLO con JSON: {"focus":"...","esercizi":[{"n":12,"serie":4,"ripetizioni":"8-12","recupero":"60-90 sec"}]}. Un esercizio pu\u00f2 avere "superset":true (superserie con il precedente), "stripping":true con "scalate"/"carico"/"calo", oppure "piramidale":[10,8,6] con "recupero":"2 min" per le serie piramidali, solo se le istruzioni del trainer lo chiedono.';
-    const one = await aiChatJSON(prompt, 1200, [AI_MODELS[d % AI_MODELS.length]]);
+    const one = await aiChatJSON(prompt, 900, [AI_MODELS[d % AI_MODELS.length]]);
     giorni.push({ giorno: 'Giorno ' + (d + 1), focus: String(one.focus || groups.join(' + ')), esercizi: one.esercizi || [] });
     if (d < days - 1) await new Promise(r => setTimeout(r, 12000));
   }
@@ -1150,7 +1172,7 @@ async function generateMealPlanAI(c, istruzioni, kcalForm, protForm) {
     '\n\nUsa SOLO alimenti scelti da questa lista numerata (valori nutrizionali per 100 g già noti al sistema):\n' + lista +
     '\n\nRegole: 4 pasti al giorno (Colazione, Pranzo, Cena, Spuntino) salvo diverse istruzioni del trainer; quantità in grammi realistiche per un adulto (pasta/riso secchi 70-120 g, carne/pesce 120-200 g, olio 5-15 g, verdure 150-250 g, frutta 120-200 g); varia gli alimenti tra i giorni; calorie giornaliere coerenti con obiettivo e istruzioni (se il trainer indica le kcal, rispetta quelle); proteine adeguate all\'obiettivo.' +
     '\n\nRispondi SOLO con JSON valido, senza markdown, in questo formato compatto: {"titolo":"Piano alimentare","kcal":2000,"note":"consigli brevi per il cliente, scritti come il trainer, senza mai menzionare AI o intelligenza artificiale","giorni":[{"giorno":"Lunedì","pasti":[{"nome":"Colazione","alimenti":[[12,80],[30,200]]}]}]} dove ogni alimento è [numero in lista, grammi].';
-  const ai = await aiChatJSON(prompt, 3500);
+  const ai = await aiChatJSON(prompt, 2600);
   const giorni = [];
   (ai.giorni || []).slice(0, 7).forEach(gd => {
     const pasti = [];
