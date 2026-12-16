@@ -366,6 +366,8 @@ const FOTO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/ma
 const FOTO_DONNA = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/donna.jpg';
 const FOTO_HERO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-ergys.jpg';
 const FOTO_HERO_DONNA = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-donna.jpg';
+const FOTO_ALIMENTAZIONE = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-alimentazione.jpg';
+const FOTO_ALIMENTAZIONE_2 = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-alimentazione-2.jpg';
 function layout(title, body, who) {
   return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} — Ergys Mjeda Trainer&amp;Clienti</title><style>${CSS}</style></head><body><header><strong>🏋️ Ergys Mjeda — Trainer&amp;Clienti</strong><span>${who ? esc(who) + ' · <a href="/logout">Esci</a>' : '<a href="/privacy">Privacy</a>'}</span></header><main>${body}</main><script>${DEMO_JS}</script><script>document.addEventListener('submit',function(){try{sessionStorage.setItem('scrollPos:'+location.pathname, String(window.scrollY));}catch(e){}});window.addEventListener('load',function(){try{var k='scrollPos:'+location.pathname;var y=sessionStorage.getItem(k);if(y!==null){sessionStorage.removeItem(k);window.scrollTo(0,parseInt(y,10));}}catch(e){}});</script></body></html>`;
 }
@@ -873,10 +875,24 @@ function homePage() {
       <p style="margin:0;font-weight:800;font-size:1.25em;text-transform:uppercase">Niente scuse.<br>Solo risultati.</p>
       <p style="margin:4px 0 0;font-size:.92em;color:#bbf7d0">Per lei \u2014 forza, tono, definizione</p>
     </div></div>
+  <div style="position:relative;border-radius:14px;overflow:hidden;margin-bottom:14px;background:#04150c">
+    <img src="${FOTO_ALIMENTAZIONE}" alt="Piatto fitness con pollo grigliato, riso, verdure e avocado" style="width:100%;height:280px;object-fit:cover;object-position:right center;display:block;opacity:.95">
+    <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(3,20,12,.92) 25%,rgba(3,20,12,.4) 65%,rgba(3,20,12,0) 100%)"></div>
+    <div style="position:absolute;left:0;bottom:0;padding:18px;color:#fff;max-width:85%">
+      <p style="margin:0 0 4px;color:#4ade80;font-weight:800;letter-spacing:2px;font-size:.8em">ALIMENTAZIONE</p>
+      <p style="margin:0;font-weight:800;font-size:1.35em;line-height:1.15;text-transform:uppercase">🍽️ Anche l'alimentazione,<br>su misura per te</p>
+    </div></div>
+  <div class="card"><h2 style="margin-top:0">Scheda alimentare personalizzata</h2>
+  <p style="margin:6px 0">Allenamento e tavola insieme: il tuo trainer ti prepara un <strong>piano alimentare personalizzato</strong> in base al tuo obiettivo e al tuo fabbisogno, con <strong>calorie e proteine calcolate</strong> e pasti semplici da seguire ogni giorno.</p>
+  <p style="margin:6px 0">\u2705 <strong>Pasti chiari giorno per giorno</strong>: colazione, pranzo, cena e spuntino, con quantità in grammi</p>
+  <p style="margin:6px 0">\u2705 <strong>Su misura per te</strong>: massa, definizione o mantenimento, secondo il tuo obiettivo</p>
+  <p style="margin:6px 0">\u2705 <strong>Tutto in un'unica area cliente</strong>: scheda di allenamento e piano alimentare insieme, sempre sul telefono</p>
+  <img src="${FOTO_ALIMENTAZIONE_2}" alt="Preparazione settimanale di pasti sani e bilanciati" style="width:100%;height:220px;object-fit:cover;border-radius:10px;display:block;margin-top:12px"></div>
   <div class="card"><h2 style="margin-top:0">Il tuo allenamento, seguito passo passo</h2>
   <p style="margin:6px 0">\u2705 <strong>Schede personalizzate</strong> sul tuo obiettivo: forza, massa, definizione o mix</p>
   <p style="margin:6px 0">\u2705 <strong>930 esercizi</strong> con dimostrazione fotografica dell\u2019esecuzione corretta</p>
   <p style="margin:6px 0">\u2705 <strong>Superserie e stripping</strong> guidati, con carichi calcolati per te</p>
+  <p style="margin:6px 0">\u2705 <strong>Piano alimentare personalizzato</strong> con calorie e proteine su misura</p>
   <p style="margin:6px 0">\u2705 <strong>Contatto diretto</strong> con il tuo trainer, misure e progressi sempre sotto controllo</p>
   <p style="margin:12px 0 0"><a href="/privacy">Informativa privacy (bozza)</a></p></div>`, '');
 }
