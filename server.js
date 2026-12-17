@@ -257,7 +257,8 @@ function aiRetryMs(msg, headers) {
   if (m) { const v = parseFloat(m[1]); return Math.round(m[2].toLowerCase() === 'ms' ? v : m[2].toLowerCase() === 'm' ? v * 60000 : v * 1000); }
   return 20000;
 }
-async function aiChatJSON(prompt, maxTokens, models) {
+async function aiChatJSON(prompt, maxTokens, models, opts) {
+  opts = opts || {};
   const base = (models && models.length) ? models : AI_MODELS;
   const seq = [base[0], base[1] || AI_MODELS.find(m => m !== base[0]) || base[0], base[0]];
   const inizio = Date.now();
@@ -267,7 +268,10 @@ async function aiChatJSON(prompt, maxTokens, models) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 60000);
     try {
-      const body = { model, temperature: 0.7, max_tokens: maxTokens, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Rispondi solo con JSON valido, senza markdown.' }, { role: 'user', content: prompt }] };
+      const body = { model, temperature: (opts.temperature != null ? opts.temperature : 0.7), max_tokens: maxTokens, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: opts.system || 'Rispondi solo con JSON valido, senza markdown.' }, { role: 'user', content: prompt }] };
+      // reasoning 'low': con prompt scheda ~5900 token + max_tokens 1500 si e' gia' vicini
+      // al limite Groq free di 8000 TPM; 'medium' rischierebbe JSON troncato/413.
+      // La fedelta' alle istruzioni la garantiscono prompt vincolante + validazione server.
       if (GROQ_KEY) body.reasoning_effort = 'low';
       const r = await fetch(AI_BASE + '/chat/completions', {
         method: 'POST', signal: ctrl.signal,
@@ -301,7 +305,272 @@ async function aiChatJSON(prompt, maxTokens, models) {
   err.status = lastStatus;
   throw err;
 }
-async function generatePlanAIPerGiorno(c, days, sch, cand, numOf, profilo) {
+/* ---------- Ordini del trainer: estrazione vincoli + validazione server ----------
+   Le istruzioni scritte dal trainer comandano davvero: vengono messe in testa e in
+   coda al prompt, i vincoli duri (giorni, esercizi vietati/richiesti, tecniche,
+   muscolo 2 volte) vengono estratti dal testo e la scheda generata viene
+   controllata e riparata lato server se l'AI li ha ignorati. */
+function normTxt(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['\u2019]/g, ' '); }
+const TERMINI_ESERCIZIO = [
+  ['hip thrust', /hip\s*thrust/], ['leg press', /leg\s*press/], ['leg extension', /leg\s*extension/],
+  ['leg curl', /leg\s*curl/], ['lat machine', /lat\s*machine/], ['hack squat', /hack\s*squat/],
+  ['squat', /\bsquat\b/], ['stacchi', /\bstacc\w*/], ['panca', /\bpanca\b/], ['trazioni', /\btrazion\w*/],
+  ['rematore', /\bremator\w*/], ['affondi', /\baffond\w*/], ['military press', /military|lento avanti/],
+  ['alzate laterali', /alzate laterali/], ['french press', /french press/], ['push up', /push\s*-?\s*up|piegamenti/],
+  ['curl', /\bcurl\b/], ['plank', /\bplank\b/], ['crunch', /\bcrunch\b/], ['dip', /\bdips?\b/],
+  ['calf', /\bcalf\b|polpacci allo step/], ['croci', /\bcroci\b/], ['pullover', /pullover/],
+  ['shrug', /shrug|scrollate/], ['good morning', /good morning/], ['glutei machine', /glutei machine/],
+  ['chest press', /chest press/], ['shoulder press', /shoulder press/], ['pulley', /pulley/],
+  ['crossover', /crossover|croci ai cavi/], ['step up', /step\s*-?\s*up/], ['nordic', /nordic/]
+];
+const MUSCOLI_FREQ = [
+  ['petto', /pett\w*|pettoral\w*/, 'pettorali'], ['schiena', /schiena|dorsal\w*/, 'dorsali'],
+  ['gambe', /gambe/, 'quadricipiti|femorali|glutei'], ['spalle', /spalle|deltoid\w*/, 'deltoidi'],
+  ['bicipiti', /bicipit\w*/, 'bicipiti'], ['tricipiti', /tricipit\w*/, 'tricipiti'],
+  ['glutei', /glutei/, 'glutei'], ['polpacci', /polpacc\w*/, 'polpacci'],
+  ['addome', /addom\w*/, 'addome'], ['femorali', /femoral\w*/, 'femorali'],
+  ['quadricipiti', /quadricipit\w*/, 'quadricipiti']
+];
+const NUM_PAROLE = { uno: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6 };
+function estraiVincoli(istruzioni) {
+  const v = { giorni: 0, vietati: [], richiesti: [], tecniche: [], muscoliFreq: [] };
+  const testo = normTxt(istruzioni);
+  if (!testo.trim()) return v;
+  // Giorni richiesti: "4 giorni", "tre sedute", "3 volte a settimana" (ma non "petto 2 volte")
+  let m = testo.match(/\b([1-6]|uno|una|due|tre|quattro|cinque|sei)\s+(giorni|sedute|allenamenti)\b/);
+  if (!m) {
+    const re = /\b([1-6]|due|tre|quattro|cinque|sei)\s+volte\s+(a|alla|per)\s+settimana\b/g; let mm;
+    while ((mm = re.exec(testo))) {
+      const prima = testo.slice(Math.max(0, mm.index - 25), mm.index);
+      if (!MUSCOLI_FREQ.some(x => x[1].test(prima))) { m = mm; break; }
+    }
+  }
+  if (m) v.giorni = Math.min(6, Math.max(1, parseInt(m[1], 10) || NUM_PAROLE[m[1]] || 0));
+  // Muscolo da allenare N volte
+  MUSCOLI_FREQ.forEach(([nome, re, chiave]) => {
+    const mm = testo.match(new RegExp('(?:' + re.source + ')[^.]{0,20}?\\b([2-4]|due|tre|quattro)\\s+volte\\b'));
+    if (mm) v.muscoliFreq.push({ nome, chiave, volte: parseInt(mm[1], 10) || NUM_PAROLE[mm[1]] });
+  });
+  // Tecniche richieste (con eventuale esercizio nominato nella stessa frase)
+  const frasi = testo.split(/[.;\n]/);
+  // Esercizio bersaglio di una tecnica: quello nominato subito dopo la parola
+  // chiave (o subito prima, es. "leg extension con stripping"), non il primo della frase.
+  const esercizioVicino = (fr, kwIdx) => {
+    // Solo il segmento della tecnica: da dopo la parola chiave alla virgola o alla
+    // tecnica successiva; se vuoto, il segmento prima (es. "leg extension con stripping").
+    const resto = fr.slice(kwIdx);
+    const fineRel = resto.slice(12).search(/,|;|superserie|stripping|piramidal/); const fine = fineRel >= 0 ? fineRel + 12 : -1;
+    const segmentoDopo = resto.slice(0, fine > 0 ? fine : 90);
+    for (const [term, re] of TERMINI_ESERCIZIO) if (re.test(segmentoDopo)) return term;
+    const prima = fr.slice(Math.max(0, fr.lastIndexOf(',', kwIdx) + 1), kwIdx);
+    let best = null, bestIdx = -1;
+    TERMINI_ESERCIZIO.forEach(([term, re]) => { const i = prima.search(re); if (i > bestIdx) { bestIdx = i; best = term; } });
+    return best;
+  };
+  frasi.forEach(fr => {
+    let kw = fr.search(/superserie|super serie|superset/);
+    if (kw >= 0) {
+      const g = fr.slice(kw).match(/giorno\s+([1-6])/) || fr.match(/giorno\s+([1-6])/);
+      v.tecniche.push({ tipo: 'superset', esercizio: esercizioVicino(fr, kw), giorno: g ? parseInt(g[1], 10) : 0 });
+    }
+    kw = fr.search(/stripping|drop\s*set/);
+    if (kw >= 0) {
+      const dopo = fr.slice(kw, kw + 80);
+      const carico = dopo.match(/(\d+(?:[.,]\d+)?)\s*kg/) || fr.match(/(\d+(?:[.,]\d+)?)\s*kg/);
+      const scalate = fr.match(/(\d)\s+scalate/);
+      const calo = fr.match(/(\d{1,2})\s*%/);
+      v.tecniche.push({ tipo: 'stripping', esercizio: esercizioVicino(fr, kw), carico: carico ? carico[1].replace(',', '.') : '', scalate: scalate ? parseInt(scalate[1], 10) : 2, calo: calo ? parseInt(calo[1], 10) : 25 });
+    }
+    kw = fr.search(/piramidal/);
+    if (kw >= 0) {
+      const dopo = fr.slice(kw, kw + 90);
+      const seq = dopo.match(/\b\d{1,3}(?:\s*[-/]\s*\d{1,3}){1,5}\b/) || fr.match(/\b\d{1,3}(?:\s*[-/]\s*\d{1,3}){1,5}\b/);
+      const rec = dopo.match(/recupero\s*(?:di\s*)?(\d+(?:[.,]\d+)?)\s*(min|sec)/) || dopo.match(/(\d+(?:[.,]\d+)?)\s*(min|sec)\s*(?:di\s*)?recupero/);
+      v.tecniche.push({ tipo: 'piramidale', esercizio: esercizioVicino(fr, kw), sequenza: seq ? parsePiramidale(seq[0]) : [10, 8, 6], recupero: rec ? (rec[1].replace(',', '.') + ' ' + rec[2]) : '2 min' });
+    }
+  });
+  // Esercizi vietati / richiesti: polarita' dalle parole prima della menzione
+  const NEG = /\b(niente|no|evita|evitare|senza|non|vietat\w*|escludi|escludere|togli|toglier\w*|elimina|eliminare|bandit\w*)\b[^,;]{0,25}$/;
+  const POS = /\b(metti|mettere|includi|includere|inserisci|inserire|aggiungi|aggiungere|voglio|usa|usare|fai|deve esserci|obbligatori\w*|sempre|con)\b[^,;]{0,25}$/;
+  TERMINI_ESERCIZIO.forEach(([term, re]) => {
+    const gre = new RegExp(re.source, 'g'); let mm;
+    while ((mm = gre.exec(testo))) {
+      const prima = testo.slice(Math.max(0, mm.index - 45), mm.index);
+      if (NEG.test(prima)) { if (!v.vietati.includes(term)) v.vietati.push(term); }
+      else if (POS.test(prima) || v.tecniche.some(t => t.esercizio === term)) { if (!v.richiesti.includes(term)) v.richiesti.push(term); }
+    }
+  });
+  // Nomi esatti di libreria nominati (es. "delts machine"): richiesti/vietati uguale
+  EX.forEach(e => {
+    const n = normTxt(e.n);
+    if (n.length < 8) return;
+    const idx = testo.indexOf(n);
+    if (idx < 0) return;
+    const prima = testo.slice(Math.max(0, idx - 45), idx);
+    if (NEG.test(prima)) { if (!v.vietati.includes(e.n)) v.vietati.push(e.n); }
+    else if (POS.test(prima)) { if (!v.richiesti.includes(e.n)) v.richiesti.push(e.n); }
+  });
+  v.richiesti = v.richiesti.filter(r => !v.vietati.includes(r));
+  return v;
+}
+function termineRegex(term) {
+  const t = TERMINI_ESERCIZIO.find(x => x[0] === term);
+  return t ? t[1] : new RegExp(normTxt(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+}
+function esercizioVietato(nome, vincoli) { return vincoli.vietati.some(t => termineRegex(t).test(normTxt(nome))); }
+function trovaInLibreria(term) {
+  const re = termineRegex(term);
+  const esatti = EX.filter(e => normTxt(e.n) === normTxt(term));
+  if (esatti.length) return esatti[0];
+  const cand = EX.filter(e => re.test(normTxt(e.n)));
+  cand.sort((a, b) => (b.orig || 0) - (a.orig || 0) || a.n.length - b.n.length);
+  return cand[0] || null;
+}
+function mkExDaLib(lib, sch) {
+  return { nome: lib.n, muscolo: lib.m, serie: sch.sets, ripetizioni: sch.reps, recupero: sch.rest, note: (lib.cues && lib.cues[0]) || '', errore: lib.err, indicazioni: lib.cues, foto: lib.f || null, tipo: lib.tipo || 'multi' };
+}
+function muscoloPrimario(nomeMuscolo) { return normTxt(nomeMuscolo).split(/,|\se\s/)[0].trim(); }
+/* Controlla la scheda generata contro i vincoli e ripara deterministicamente.
+   Restituisce l'elenco delle violazioni rimaste (vuoto = tutto rispettato). */
+function validaERipara(giorni, vincoli, c, sch) {
+  const violazioni = [];
+  const expLv = expLevel(c);
+  const libDi = nome => EX.find(e => e.n === nome) || null;
+  const alternativa = (ex, giorno) => {
+    const lib = libDi(ex.nome);
+    const prim = muscoloPrimario(ex.muscolo);
+    const pool = EX.filter(e => !esercizioVietato(e.n, vincoli) && eqOk(e, c.attrezzatura) && e.lv <= expLv + 1 && genOk(e)
+      && !giorno.esercizi.some(y => y.nome === e.n));
+    return pool.find(e => muscoloPrimario(e.m) === prim && lib && e.g === lib.g)
+      || pool.find(e => muscoloPrimario(e.m) === prim)
+      || (lib && pool.find(e => e.g === lib.g)) || pool[0] || null;
+  };
+  // 1) Esercizi vietati: sostituisci con alternativa stesso muscolo (o rimuovi)
+  giorni.forEach(g => {
+    g.esercizi = g.esercizi.map(ex => {
+      if (!esercizioVietato(ex.nome, vincoli)) return ex;
+      const alt = alternativa(ex, g);
+      if (!alt) return null;
+      const nuovo = mkExDaLib(alt, sch);
+      nuovo.serie = ex.serie; nuovo.ripetizioni = ex.ripetizioni; nuovo.recupero = ex.recupero;
+      if (ex.conSopra) nuovo.conSopra = true;
+      return nuovo;
+    }).filter(Boolean);
+    if (g.esercizi.length) delete g.esercizi[0].conSopra;
+  });
+  // 2) Esercizi richiesti mancanti: inserisci nel giorno giusto
+  vincoli.richiesti.forEach(term => {
+    const re = termineRegex(term);
+    if (giorni.some(g => g.esercizi.some(ex => re.test(normTxt(ex.nome))))) return;
+    const lib = trovaInLibreria(term);
+    if (!lib) { violazioni.push('esercizio richiesto non trovato in libreria: ' + term); return; }
+    let giorno = giorni.find(g => g.esercizi.some(ex => { const l = libDi(ex.nome); return l && l.g === lib.g; }))
+      || giorni.slice().sort((a, b) => a.esercizi.length - b.esercizi.length)[0];
+    if (!giorno) { violazioni.push('nessun giorno dove inserire: ' + term); return; }
+    const nuovo = mkExDaLib(lib, sch);
+    if (giorno.esercizi.length >= 8) {
+      // sostituisci l'ultimo complementare senza tecniche speciali
+      let idx = -1;
+      for (let i = giorno.esercizi.length - 1; i > 0; i--) { const e = giorno.esercizi[i]; if (!e.conSopra && !e.stripping && !e.piramidale) { idx = i; break; } }
+      if (idx < 0) idx = giorno.esercizi.length - 1;
+      giorno.esercizi.splice(idx, 1, nuovo);
+    } else if (lib.tipo === 'mono') {
+      const coreIdx = giorno.esercizi.findIndex(ex => { const l = libDi(ex.nome); return l && l.g === 'core'; });
+      giorno.esercizi.splice(coreIdx >= 0 ? coreIdx : giorno.esercizi.length, 0, nuovo);
+    } else {
+      giorno.esercizi.splice(Math.min(1, giorno.esercizi.length), 0, nuovo);
+    }
+  });
+  // 3) Muscolo da allenare N volte a settimana
+  vincoli.muscoliFreq.forEach(mf => {
+    const reChiave = new RegExp(mf.chiave);
+    const haMuscolo = g => g.esercizi.some(ex => reChiave.test(muscoloPrimario(ex.muscolo)));
+    let conta = giorni.filter(haMuscolo).length;
+    for (const g of giorni) {
+      if (conta >= mf.volte) break;
+      if (haMuscolo(g)) continue;
+      const lib = EX.filter(e => reChiave.test(muscoloPrimario(e.m)) && !esercizioVietato(e.n, vincoli)
+        && eqOk(e, c.attrezzatura) && e.lv <= expLv + 1 && genOk(e) && !g.esercizi.some(y => y.nome === e.n))
+        .sort((a, b) => (giorni.some(x => x.esercizi.some(y => y.nome === a.n)) ? 1 : 0) - (giorni.some(x => x.esercizi.some(y => y.nome === b.n)) ? 1 : 0) || (b.orig || 0) - (a.orig || 0) || (a.tipo === 'mono') - (b.tipo === 'mono'))[0];
+      if (!lib) continue;
+      if (g.esercizi.length >= 8) {
+        let idx = -1;
+        for (let i = g.esercizi.length - 1; i > 0; i--) { const e = g.esercizi[i]; if (!e.conSopra && !e.stripping && !e.piramidale && !reChiave.test(muscoloPrimario(e.muscolo))) { idx = i; break; } }
+        if (idx < 0) continue;
+        g.esercizi.splice(idx, 1, mkExDaLib(lib, sch));
+      } else g.esercizi.push(mkExDaLib(lib, sch));
+      conta++;
+    }
+    if (giorni.filter(haMuscolo).length < mf.volte) violazioni.push(mf.nome + ' presente ' + giorni.filter(haMuscolo).length + ' volte invece di ' + mf.volte);
+  });
+  // 4) Tecniche richieste ignorate dall'AI: applicale deterministicamente
+  const trovaEx = term => {
+    if (!term) return null;
+    const re = termineRegex(term);
+    for (const g of giorni) { const ex = g.esercizi.find(e => re.test(normTxt(e.nome))); if (ex) return { g, ex }; }
+    return null;
+  };
+  vincoli.tecniche.forEach(t => {
+    if (t.tipo === 'superset') {
+      const gia = giorni.some(g => g.esercizi.some(e => e.conSopra));
+      if (gia) return;
+      let g = (t.giorno && giorni[t.giorno - 1]) || giorni.find(x => x.esercizi.length >= 2);
+      const trovato = trovaEx(t.esercizio);
+      if (trovato && trovato.g.esercizi.indexOf(trovato.ex) > 0) { trovato.ex.conSopra = true; return; }
+      if (g && g.esercizi.length >= 2) g.esercizi[1].conSopra = true;
+      else violazioni.push('superserie richiesta non applicabile');
+    }
+    if (t.tipo === 'stripping') {
+      const trovato = trovaEx(t.esercizio);
+      const target = trovato ? trovato.ex : (giorni[0] && giorni[0].esercizi[giorni[0].esercizi.length - 1]);
+      if (!target) { violazioni.push('stripping richiesto non applicabile'); return; }
+      if (!target.stripping) {
+        const nSc = (t.scalate >= 1 && t.scalate <= 4) ? t.scalate : 2;
+        target.stripping = true; target.scalate = nSc;
+        target.stripCarico = t.carico || target.stripCarico || '';
+        target.stripCalo = (t.calo >= 5 && t.calo <= 60) ? t.calo : 25;
+        target.stripPassi = Array.from({ length: nSc }, () => ({ reps: '' }));
+      } else if (t.carico && !target.stripCarico) target.stripCarico = t.carico;
+    }
+    if (t.tipo === 'piramidale') {
+      const trovato = trovaEx(t.esercizio);
+      const target = trovato ? trovato.ex : (giorni[0] && giorni[0].esercizi[0]);
+      if (!target) { violazioni.push('piramidale richiesto non applicabile'); return; }
+      if (!target.piramidale && t.sequenza) {
+        target.piramidale = t.sequenza; target.serie = t.sequenza.length;
+        target.ripetizioni = t.sequenza.join('-'); target.recupero = t.recupero || target.recupero;
+      }
+    }
+  });
+  // 5) Verifica finale vietati/richiesti
+  giorni.forEach(g => g.esercizi.forEach(ex => { if (esercizioVietato(ex.nome, vincoli)) violazioni.push('esercizio vietato presente: ' + ex.nome); }));
+  vincoli.richiesti.forEach(term => {
+    if (!giorni.some(g => g.esercizi.some(ex => termineRegex(term).test(normTxt(ex.nome))))) violazioni.push('esercizio richiesto mancante: ' + term);
+  });
+  return violazioni;
+}
+function bloccoOrdini(istruzioni, vincoli, numOf) {
+  if (!istruzioni || !istruzioni.trim()) return { testa: '', coda: '' };
+  const righe = [];
+  if (vincoli.giorni) righe.push('- La scheda deve avere ESATTAMENTE ' + vincoli.giorni + ' giorni di allenamento.');
+  vincoli.vietati.forEach(t => righe.push('- VIETATO inserire esercizi tipo "' + t + '": non devono comparire in nessun giorno.'));
+  vincoli.richiesti.forEach(t => {
+    const lib = trovaInLibreria(t);
+    const n = lib && numOf ? numOf.get(lib) : null;
+    righe.push('- DEVE contenere "' + (lib ? lib.n : t) + '"' + (n ? ' (numero ' + n + ' nella lista)' : '') + '.');
+  });
+  vincoli.muscoliFreq.forEach(mf => righe.push('- Il muscolo ' + mf.nome + ' va allenato in ' + mf.volte + ' giorni diversi della settimana.'));
+  vincoli.tecniche.forEach(t => {
+    if (t.tipo === 'superset') righe.push('- Deve esserci almeno una SUPER SERIE ("superset":true sull\'esercizio eseguito subito dopo il precedente, senza pausa)' + (t.giorno ? ' nel Giorno ' + t.giorno : '') + (t.esercizio ? ' con ' + t.esercizio : '') + '.');
+    if (t.tipo === 'stripping') righe.push('- Deve esserci lo STRIPPING ("stripping":true, "scalate":' + t.scalate + (t.carico ? ', "carico":' + t.carico : '') + ')' + (t.esercizio ? ' su ' + t.esercizio : '') + '.');
+    if (t.tipo === 'piramidale') righe.push('- Deve esserci la serie PIRAMIDALE ' + (t.sequenza ? t.sequenza.join('-') : '') + ' ("piramidale":[' + (t.sequenza || []).join(',') + '], "recupero":"' + t.recupero + '")' + (t.esercizio ? ' su ' + t.esercizio : '') + '.');
+  });
+  const testa = 'ORDINI DEL TRAINER \u2014 PRIORIT\u00c0 MASSIMA. Questi ordini vincono sul profilo del cliente e su ogni regola generale qui sotto. Se un ordine contraddice giorni, obiettivo o durata del profilo, segui l\'ordine:\n\u00ab' + istruzioni.trim() + '\u00bb'
+    + (righe.length ? '\nVincoli obbligatori ricavati dagli ordini:\n' + righe.join('\n') : '');
+  const coda = '\n\nPRIMA DI RISPONDERE ricontrolla uno per uno gli ORDINI DEL TRAINER in testa: giorni esatti, esercizi vietati assenti, esercizi richiesti presenti, tecniche richieste marcate nel JSON, muscoli allenati il numero di volte chiesto. Se qualcosa non torna, correggi la scheda prima di rispondere. Rispondi solo con il JSON.';
+  return { testa, coda };
+}
+async function generatePlanAIPerGiorno(c, days, sch, cand, numOf, profilo, ordini) {
   const splits = days <= 2 ? [['gambe', 'spinta', 'core'], ['trazione', 'gambe', 'core']]
     : days === 3 ? [['spinta', 'core'], ['gambe'], ['trazione', 'core']]
     : days === 4 ? [['spinta'], ['gambe'], ['trazione'], ['gambe', 'core']]
@@ -311,24 +580,76 @@ async function generatePlanAIPerGiorno(c, days, sch, cand, numOf, profilo) {
     const groups = splits[d % splits.length];
     const sub = cand.filter(e => groups.includes(e.g));
     const lista = sub.map(e => numOf.get(e) + '. ' + e.n).join(', ');
-    const prompt = 'Sei un personal trainer esperto. Crea UNA sessione di allenamento per questo cliente:\n\n' + profilo
+    const prompt = (ordini && ordini.testa ? ordini.testa + '\n\n' : '')
+      + 'Sei un personal trainer esperto. Crea UNA sessione di allenamento per questo cliente:\n\n' + profilo
       + '\n\nSessione: Giorno ' + (d + 1) + ' di ' + days + ' \u2014 gruppi muscolari: ' + groups.join(' + ')
       + '\nUsa SOLO esercizi di questa lista, indicandoli con il loro NUMERO (5-8 esercizi, in ordine: fondamentali, complementari, isolamento, core per ultimo):\n' + lista
       + '\n\nRegole: serie, ripetizioni e recuperi coerenti con lo schema ' + sch.label + ' (riferimento ' + sch.sets + ' serie, ' + sch.reps + ' ripetizioni, recupero ' + sch.rest + ', adattabili per esercizio); se il gruppo \u00e8 spinta includi almeno un esercizio per i tricipiti, se \u00e8 trazione almeno uno per i bicipiti; rispetta focus e limitazioni del cliente.'
-      + '\n\nRispondi SOLO con JSON: {"focus":"...","esercizi":[{"n":12,"serie":4,"ripetizioni":"8-12","recupero":"60-90 sec"}]}. Un esercizio pu\u00f2 avere "superset":true (superserie con il precedente), "stripping":true con "scalate"/"carico"/"calo", oppure "piramidale":[10,8,6] con "recupero":"2 min" per le serie piramidali, solo se le istruzioni del trainer lo chiedono.';
-    const one = await aiChatJSON(prompt, 900, [AI_MODELS[d % AI_MODELS.length]]);
+      + '\n\nRispondi SOLO con JSON: {"focus":"...","esercizi":[{"n":12,"serie":4,"ripetizioni":"8-12","recupero":"60-90 sec"}]}. Un esercizio pu\u00f2 avere "superset":true (superserie con il precedente), "stripping":true con "scalate"/"carico"/"calo", oppure "piramidale":[10,8,6] con "recupero":"2 min" per le serie piramidali, solo se le istruzioni del trainer lo chiedono.'
+      + (ordini && ordini.coda ? ordini.coda : '');
+    const one = await aiChatJSON(prompt, 900, [AI_MODELS[d % AI_MODELS.length]], ordini && ordini.testa ? { temperature: 0.3 } : null);
     giorni.push({ giorno: 'Giorno ' + (d + 1), focus: String(one.focus || groups.join(' + ')), esercizi: one.esercizi || [] });
     if (d < days - 1) await new Promise(r => setTimeout(r, 12000));
   }
   return { riepilogo: 'Scheda personalizzata preparata dal tuo trainer, sessione per sessione.', schema: sch.label, giorni };
 }
+function parseAiGiorni(ai, cand, sch, targetDays) {
+  const byName = {};
+  EX.forEach(e => { byName[e.n.toLowerCase()] = e; });
+  let tot = 0;
+  const giorni = (ai.giorni || []).slice(0, targetDays).map((g, gi) => {
+    const es = [];
+    (g.esercizi || []).forEach(x => {
+      const lib = (x.n != null && cand[x.n - 1]) ? cand[x.n - 1] : byName[String(x.nome || '').trim().toLowerCase()];
+      if (!lib) return;
+      if (es.find(y => y.nome === lib.n)) return;
+      tot++;
+      const exAI = { nome: lib.n, muscolo: lib.m, serie: parseInt(x.serie, 10) || sch.sets, ripetizioni: String(x.ripetizioni || sch.reps), recupero: String(x.recupero || sch.rest), note: String(x.note || (lib.cues && lib.cues[0]) || ''), errore: lib.err, indicazioni: lib.cues, foto: lib.f || null, tipo: lib.tipo || 'multi' };
+      if (x.superset && es.length) exAI.conSopra = true;
+      if (x.stripping) { const sc = parseInt(x.scalate, 10); const nSc = (sc >= 1 && sc <= 4) ? sc : 2; const calo = parseInt(x.calo, 10); exAI.stripping = true; exAI.scalate = nSc; exAI.stripCarico = (x.carico != null && String(x.carico).trim()) ? String(x.carico).trim().slice(0, 30) : ''; exAI.stripCalo = (calo >= 5 && calo <= 60) ? calo : 25; exAI.stripPassi = Array.from({ length: nSc }, () => ({ reps: '' })); }
+      const pir = parsePiramidale(x.piramidale); if (pir) { exAI.piramidale = pir; exAI.serie = pir.length; exAI.ripetizioni = pir.join('-'); if (x.recupero) exAI.recupero = String(x.recupero).slice(0, 30); }
+      es.push(exAI);
+    });
+    return { giorno: String(g.giorno || ('Giorno ' + (gi + 1))), focus: String(g.focus || ''), esercizi: es };
+  }).filter(g => g.esercizi.length);
+  return { giorni, tot };
+}
+/* Se l'AI ha prodotto meno giorni di quelli ordinati, aggiungi giornate coerenti
+   dalla libreria (gruppo meno rappresentato, niente esercizi vietati). */
+function completaGiorni(giorni, targetDays, vincoli, c, sch) {
+  const expLv = expLevel(c);
+  const splits = [['spinta', 'core'], ['gambe'], ['trazione', 'core'], ['gambe'], ['spinta'], ['trazione']];
+  while (giorni.length < targetDays) {
+    const groups = splits[giorni.length % splits.length];
+    const es = [];
+    groups.forEach(gr => {
+      const pool = EX.filter(e => e.g === gr && !esercizioVietato(e.n, vincoli) && eqOk(e, c.attrezzatura)
+        && e.lv <= expLv + 1 && genOk(e) && !es.some(y => y.nome === e.n))
+        .sort((a, b) => (b.orig || 0) - (a.orig || 0) || (a.tipo === 'mono') - (b.tipo === 'mono'));
+      const quanti = gr === 'core' ? 1 : 4;
+      for (let i = 0; i < quanti && pool[i]; i++) es.push(mkExDaLib(pool[i], sch));
+    });
+    if (!es.length) break;
+    giorni.push({ giorno: 'Giorno ' + (giorni.length + 1), focus: groups.join(' + '), esercizi: es });
+  }
+  giorni.forEach((g, i) => { g.giorno = 'Giorno ' + (i + 1); });
+  return giorni;
+}
 async function generatePlanAI(c, istruzioni) {
   if (!AI_KEY) return null;
-  const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
+  const inizio = Date.now();
+  const vincoli = estraiVincoli(istruzioni);
+  const daysProfilo = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
+  const days = vincoli.giorni || daysProfilo; // gli ordini vincono sul profilo
   const expLv = expLevel(c);
   const mix = { forza: num(c.forza, 0), ipertrofia: num(c.ipertrofia, 50), definizione: num(c.definizione, 0) };
   const sch = schemeFor(mix);
-  const cand = EX.filter(e => eqOk(e, c.attrezzatura) && e.lv <= expLv + 1 && genOk(e));
+  let cand = EX.filter(e => eqOk(e, c.attrezzatura) && e.lv <= expLv + 1 && genOk(e) && !esercizioVietato(e.n, vincoli));
+  // Gli esercizi richiesti devono essere nella lista anche se i filtri li escludevano
+  vincoli.richiesti.forEach(term => {
+    const lib = trovaInLibreria(term);
+    if (lib && !cand.includes(lib) && !esercizioVietato(lib.n, vincoli)) cand.push(lib);
+  });
   const numOf = new Map(cand.map((e, i) => [e, i + 1]));
   const perGruppo = {};
   cand.forEach(e => { (perGruppo[e.g] = perGruppo[e.g] || []).push(numOf.get(e) + '. ' + e.n); });
@@ -337,39 +658,48 @@ async function generatePlanAI(c, istruzioni) {
     'Nome: ' + c.nome + ' ' + c.cognome + ', et\u00e0 ' + (c.eta || 'n.d.') + ', sesso ' + c.sesso,
     'Esperienza: ' + esperienzaTesto(c),
     'Obiettivo (mix): forza ' + mix.forza + '%, ipertrofia/massa ' + mix.ipertrofia + '%, definizione ' + mix.definizione + '% \u2014 schema dominante: ' + sch.label,
-    'Giorni a settimana: ' + days + ', durata sessione: ' + (c.durata || 60) + ' minuti',
+    'Giorni a settimana: ' + days + (vincoli.giorni && vincoli.giorni !== daysProfilo ? ' (ordinati dal trainer, il profilo diceva ' + daysProfilo + ')' : '') + ', durata sessione: ' + (c.durata || 60) + ' minuti',
     'Attrezzatura: ' + c.attrezzatura,
     'Focus richiesto: ' + (c.focus || 'nessuno'),
     'Limitazioni da rispettare: ' + (c.limitazioni || 'nessuna')
   ].join('\n');
-  const bloccoIstr = (istruzioni && istruzioni.trim()) ? '\n\nISTRUZIONI DEL TRAINER (da rispettare con priorità, anche se diverse dai valori del profilo qui sopra; se chiedono superserie, stripping, serie piramidali o esercizi precisi, mettili): ' + istruzioni.trim() : '';
-  const prompt = 'Sei un personal trainer esperto. Crea una scheda di allenamento settimanale personalizzata per questo cliente:\n\n' + profilo + bloccoIstr + '\n\nUsa SOLO esercizi scelti da questa lista, indicandoli con il loro NUMERO (non scrivere il nome):\n' + lista + '\n\nRegole: rispetta giorni e durata (circa 5-8 esercizi al giorno in base a durata ed esperienza); nei giorni di spinta includi sempre almeno un esercizio per i tricipiti e nei giorni di trazione almeno uno per i bicipiti; tieni conto di focus e limitazioni (evita esercizi che possono aggravare le limitazioni dichiarate); serie, ripetizioni e recuperi coerenti con l\u2019obiettivo dominante (' + sch.label + ': riferimento ' + sch.sets + ' serie, ' + sch.reps + ' ripetizioni, recupero ' + sch.rest + ', adattabili per esercizio); nomi dei giorni "Giorno 1", "Giorno 2", ecc.; focus del giorno in poche parole (es. "Spinta + core").\n\nRispondi SOLO con un oggetto JSON in questa forma, senza testo fuori dal JSON:\n{"riepilogo":"testo breve in italiano che riassume la scheda e le scelte fatte, scritto in prima persona come il trainer, senza mai menzionare AI o intelligenza artificiale","schema":"etichetta breve, es. Forza + Massa","giorni":[{"giorno":"Giorno 1","focus":"...","esercizi":[{"n":12,"serie":4,"ripetizioni":"8-12","recupero":"60-90 sec"}]}]}\nUn esercizio pu\u00f2 avere anche "superset":true se va eseguito in superserie con l\u2019esercizio precedente, senza pausa tra i due, oppure "stripping":true con "scalate" (1-4), "carico" (kg della prima serie, solo se il trainer lo indica) e "calo" (percentuale di riduzione a ogni scalata, di solito 25), solo quando le istruzioni del trainer lo chiedono. Se chiedono serie piramidali (es. piramidale 10-8-6 alla panca, recupero 2 min), aggiungi \"piramidale\":[10,8,6] (da 2 a 6 numeri) e \"recupero\":\"2 min\".';
+  const ordini = bloccoOrdini(istruzioni, vincoli, numOf);
+  const haOrdini = !!(istruzioni && istruzioni.trim());
+  const prompt = (ordini.testa ? ordini.testa + '\n\n' : '')
+    + 'Sei un personal trainer esperto. Crea una scheda di allenamento settimanale personalizzata per questo cliente:\n\n' + profilo
+    + '\n\nUsa SOLO esercizi scelti da questa lista, indicandoli con il loro NUMERO (non scrivere il nome):\n' + lista
+    + '\n\nRegole generali (valgono solo dove gli ordini del trainer non dicono diversamente): esattamente ' + days + ' giorni; circa 5-8 esercizi al giorno in base a durata ed esperienza; nei giorni di spinta includi sempre almeno un esercizio per i tricipiti e nei giorni di trazione almeno uno per i bicipiti; tieni conto di focus e limitazioni (evita esercizi che possono aggravare le limitazioni dichiarate); serie, ripetizioni e recuperi coerenti con l\u2019obiettivo dominante (' + sch.label + ': riferimento ' + sch.sets + ' serie, ' + sch.reps + ' ripetizioni, recupero ' + sch.rest + ', adattabili per esercizio); nomi dei giorni "Giorno 1", "Giorno 2", ecc.; focus del giorno in poche parole (es. "Spinta + core").'
+    + '\n\nRispondi SOLO con un oggetto JSON in questa forma, senza testo fuori dal JSON:\n{"riepilogo":"testo breve in italiano che riassume la scheda e le scelte fatte, scritto in prima persona come il trainer, senza mai menzionare AI o intelligenza artificiale","schema":"etichetta breve, es. Forza + Massa","giorni":[{"giorno":"Giorno 1","focus":"...","esercizi":[{"n":12,"serie":4,"ripetizioni":"8-12","recupero":"60-90 sec"}]}]}'
+    + '\nUn esercizio pu\u00f2 avere anche "superset":true se va eseguito in superserie con l\u2019esercizio precedente, senza pausa tra i due, oppure "stripping":true con "scalate" (1-4), "carico" (kg della prima serie, solo se il trainer lo indica) e "calo" (percentuale di riduzione a ogni scalata, di solito 25), solo quando le istruzioni del trainer lo chiedono. Se chiedono serie piramidali (es. piramidale 10-8-6 alla panca, recupero 2 min), aggiungi "piramidale":[10,8,6] (da 2 a 6 numeri) e "recupero":"2 min".'
+    + ordini.coda;
+  const optsAI = haOrdini ? { temperature: 0.3, system: 'Rispondi solo con JSON valido, senza markdown. Gli ORDINI DEL TRAINER nel messaggio hanno priorita\u2019 massima e vanno rispettati tutti, anche se contraddicono il profilo del cliente.' } : null;
   let ai;
-  try { ai = await aiChatJSON(prompt, 1500); }
+  try { ai = await aiChatJSON(prompt, 1500, null, optsAI); }
   catch (e) {
-    if (e.status === 413) ai = await generatePlanAIPerGiorno(c, days, sch, cand, numOf, profilo + bloccoIstr);
+    if (e.status === 413) ai = await generatePlanAIPerGiorno(c, days, sch, cand, numOf, profilo, ordini);
     else throw e;
   }
   if (!ai.giorni || !ai.giorni.length) throw new Error('Servizio AI: scheda non valida');
-  const byName = {};
-  EX.forEach(e => { byName[e.n.toLowerCase()] = e; });
-  let tot = 0;
-  const giorni = ai.giorni.slice(0, days).map((g, gi) => {
-    const es = [];
-    (g.esercizi || []).forEach(x => {
-      const lib = (x.n != null && cand[x.n - 1]) ? cand[x.n - 1] : byName[String(x.nome || '').trim().toLowerCase()];
-      if (!lib) return;
-      if (es.find(y => y.nome === lib.n)) return;
-      tot++;
-      const exAI = { nome: lib.n, muscolo: lib.m, serie: parseInt(x.serie, 10) || sch.sets, ripetizioni: String(x.ripetizioni || sch.reps), recupero: String(x.recupero || sch.rest), note: String(x.note || lib.cues[0] || ''), errore: lib.err, indicazioni: lib.cues, foto: lib.f || null, tipo: lib.tipo || 'multi' };
-      if (x.superset && es.length) exAI.conSopra = true;
-      if (x.stripping) { const sc = parseInt(x.scalate, 10); const nSc = (sc >= 1 && sc <= 4) ? sc : 2; const calo = parseInt(x.calo, 10); exAI.stripping = true; exAI.scalate = nSc; exAI.stripCarico = (x.carico != null && String(x.carico).trim()) ? String(x.carico).trim().slice(0, 30) : ''; exAI.stripCalo = (calo >= 5 && calo <= 60) ? calo : 25; exAI.stripPassi = Array.from({ length: nSc }, () => ({ reps: '' })); }
-      const pir = parsePiramidale(x.piramidale); if (pir) { exAI.piramidale = pir; exAI.serie = pir.length; exAI.ripetizioni = pir.join('-'); if (x.recupero) exAI.recupero = String(x.recupero).slice(0, 30); }
-      es.push(exAI);
-    });
-    return { giorno: String(g.giorno || ('Giorno ' + (gi + 1))), focus: String(g.focus || ''), esercizi: es };
-  }).filter(g => g.esercizi.length);
+  let { giorni, tot } = parseAiGiorni(ai, cand, sch, days);
   if (!tot) throw new Error('Servizio AI: nessun esercizio riconosciuto nella libreria');
+  completaGiorni(giorni, days, vincoli, c, sch);
+  let violazioni = validaERipara(giorni, vincoli, c, sch);
+  if (giorni.length !== days) violazioni.push('giorni ' + giorni.length + ' invece di ' + days);
+  // Una sola chiamata di correzione se restano violazioni gravi e c'e' tempo/margine.
+  // Se fallisce (es. limite 429) si tiene la scheda gia' riparata: niente errori all'utente.
+  if (violazioni.length && haOrdini && Date.now() - inizio < 40000) {
+    try {
+      const promptFix = prompt + '\n\nATTENZIONE: la tua risposta precedente ha violato gli ordini del trainer: ' + violazioni.join('; ') + '. Rigenera l\'intera scheda rispettando TUTTI gli ordini in testa, senza eccezioni.';
+      const ai2 = await aiChatJSON(promptFix, 1500, null, { temperature: 0.2, system: optsAI.system });
+      const p2 = parseAiGiorni(ai2, cand, sch, days);
+      if (p2.tot) {
+        completaGiorni(p2.giorni, days, vincoli, c, sch);
+        const v2 = validaERipara(p2.giorni, vincoli, c, sch);
+        if (p2.giorni.length !== days) v2.push('giorni');
+        if (v2.length < violazioni.length) { giorni = p2.giorni; violazioni = v2; ai = ai2; }
+      }
+    } catch (e) { /* si tiene la scheda riparata deterministicamente */ }
+  }
   return { generataIl: today(), schema: (String(ai.schema || sch.label).includes('(AI)') ? String(ai.schema || sch.label) : String(ai.schema || sch.label) + ' (AI)'), riepilogo: String(ai.riepilogo || ''), giorni, conAI: true };
 }
 
@@ -1295,15 +1625,17 @@ async function generateMealPlanAI(c, istruzioni, kcalForm, protForm) {
     c.focus ? 'Focus: ' + c.focus : '',
     c.limitazioni ? 'Limitazioni/intolleranze da rispettare: ' + c.limitazioni : ''
   ].filter(Boolean).join('\n');
-  const bloccoIstr = (istruzioni && istruzioni.trim()) ? '\n\nISTRUZIONI DEL TRAINER (da rispettare con priorità, anche su calorie, numero di pasti e alimenti da usare o evitare): ' + istruzioni.trim() : '';
+  const haOrdini = !!(istruzioni && istruzioni.trim());
+  const bloccoIstr = haOrdini ? 'ORDINI DEL TRAINER \u2014 PRIORIT\u00c0 MASSIMA. Vincono sul profilo e sulle regole generali (calorie, numero di pasti, alimenti da usare o evitare):\n\u00ab' + istruzioni.trim() + '\u00bb\n\n' : '';
+  const codaOrdini = haOrdini ? '\n\nPRIMA DI RISPONDERE ricontrolla uno per uno gli ORDINI DEL TRAINER in testa (alimenti da evitare assenti, alimenti richiesti presenti, numero di pasti e kcal come ordinato) e correggi prima di rispondere. Rispondi solo con il JSON.' : '';
   const lista = ALIMENTI.map((a, i) => (i + 1) + ' ' + a[0]).join(', ');
   const target = parseTargetAlimentare(istruzioni, kcalForm, protForm);
   const bloccoTarget = (target.kcal || target.prot) ? '\n\nOBIETTIVO NUMERICO OBBLIGATORIO per OGNI giorno: ' + (target.kcal ? target.kcal + ' kcal totali' : '') + (target.kcal && target.prot ? ' e ' : '') + (target.prot ? target.prot + ' g di proteine totali' : '') + '. Calcola le quantità in grammi in modo che la somma della giornata si avvicini il più possibile a questi valori.' : '';
-  const prompt = 'Sei un personal trainer esperto di alimentazione sportiva. Crea un piano alimentare settimanale (7 giorni) per questo cliente:\n\n' + profilo + bloccoIstr + bloccoTarget +
+  const prompt = bloccoIstr + 'Sei un personal trainer esperto di alimentazione sportiva. Crea un piano alimentare settimanale (7 giorni) per questo cliente:\n\n' + profilo + bloccoTarget +
     '\n\nUsa SOLO alimenti scelti da questa lista numerata (valori nutrizionali per 100 g già noti al sistema):\n' + lista +
     '\n\nRegole: 4 pasti al giorno (Colazione, Pranzo, Cena, Spuntino) salvo diverse istruzioni del trainer; quantità in grammi realistiche per un adulto (pasta/riso secchi 70-120 g, carne/pesce 120-200 g, olio 5-15 g, verdure 150-250 g, frutta 120-200 g); varia gli alimenti tra i giorni; calorie giornaliere coerenti con obiettivo e istruzioni (se il trainer indica le kcal, rispetta quelle); proteine adeguate all\'obiettivo.' +
-    '\n\nRispondi SOLO con JSON valido, senza markdown, in questo formato compatto: {"titolo":"Piano alimentare","kcal":2000,"note":"consigli brevi per il cliente, scritti come il trainer, senza mai menzionare AI o intelligenza artificiale","giorni":[{"giorno":"Lunedì","pasti":[{"nome":"Colazione","alimenti":[[12,80],[30,200]]}]}]} dove ogni alimento è [numero in lista, grammi].';
-  const ai = await aiChatJSON(prompt, 2600);
+    '\n\nRispondi SOLO con JSON valido, senza markdown, in questo formato compatto: {"titolo":"Piano alimentare","kcal":2000,"note":"consigli brevi per il cliente, scritti come il trainer, senza mai menzionare AI o intelligenza artificiale","giorni":[{"giorno":"Lunedì","pasti":[{"nome":"Colazione","alimenti":[[12,80],[30,200]]}]}]} dove ogni alimento è [numero in lista, grammi].' + codaOrdini;
+  const ai = await aiChatJSON(prompt, 2600, null, haOrdini ? { temperature: 0.3, system: 'Rispondi solo con JSON valido, senza markdown. Gli ORDINI DEL TRAINER nel messaggio hanno priorita\u2019 massima e vanno rispettati tutti.' } : null);
   const giorni = [];
   (ai.giorni || []).slice(0, 7).forEach(gd => {
     const pasti = [];
