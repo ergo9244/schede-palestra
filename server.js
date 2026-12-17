@@ -12,7 +12,7 @@ const SESSION_SECRET = process.env.SESSION_SECRET || 'segreto-di-sviluppo-da-cam
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
-function emptyDb() { return { clients: [], plans: {}, mealPlans: {}, logs: [], measurements: [], messages: [] }; }
+function emptyDb() { return { clients: [], plans: {}, planHistory: {}, mealPlans: {}, logs: [], measurements: [], messages: [] }; }
 function loadDb() {
   try { const d = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); return Object.assign(emptyDb(), d); }
   catch (e) { return emptyDb(); }
@@ -1195,6 +1195,69 @@ function ensureProps(p, c) {
   if (!p.obiettivoScheda) { const map = { 'forza': 'Aumento della forza', 'massa': 'Aumento della massa muscolare', 'definizione': 'Dimagrimento', 'forza-massa': 'Aumento della massa muscolare', 'forza-definizione': 'Aumento della forza', 'massa-definizione': 'Tonificazione muscolare', 'misto': 'Tonificazione muscolare' }; p.obiettivoScheda = map[c.obiettivo] || 'Tonificazione muscolare'; }
   if (p.commenti == null) p.commenti = '';
 }
+
+/* ---------- Storico schede precedenti ----------
+   Quando una nuova scheda sostituisce quella corrente (AI, dal profilo, da zero),
+   la precedente viene archiviata qui con la data: mai persa. Le modifiche manuali
+   alla scheda corrente non creano copie. Schede vuote (senza esercizi) non si archiviano. */
+function schedaHaEsercizi(p) {
+  return !!(p && (((p.giorni || []).some(d => d && Array.isArray(d.esercizi) && d.esercizi.length)) || (p.testoLibero && String(p.testoLibero).trim())));
+}
+function storicoSchede(clientId) {
+  if (!db.planHistory || typeof db.planHistory !== 'object') db.planHistory = {};
+  if (!Array.isArray(db.planHistory[clientId])) db.planHistory[clientId] = [];
+  return db.planHistory[clientId];
+}
+function archiviaSchedaCorrente(c) {
+  const cur = db.plans[c.id];
+  if (!schedaHaEsercizi(cur)) return false;
+  ensureProps(cur, c);
+  storicoSchede(c.id).unshift({ id: id(), archiviataIl: today(), scheda: JSON.parse(JSON.stringify(cur)) });
+  return true;
+}
+function sostituisciScheda(c, nuova) { archiviaSchedaCorrente(c); db.plans[c.id] = nuova; }
+function dataIt(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? m[3] + '/' + m[2] + '/' + m[1] : String(iso || '');
+}
+function etichettaStorico(v, perCliente) {
+  const p = (v && v.scheda) || {};
+  const titolo = perCliente ? titoloCliente(p.titolo, 'Programma di allenamento') : (p.titolo || 'Programma di allenamento');
+  const obiettivo = perCliente ? testoCliente(p.obiettivoScheda) : (p.obiettivoScheda || '');
+  return dataIt(v.archiviataIl) + ' \u2014 ' + titolo + (obiettivo ? ' \u00b7 ' + obiettivo : '');
+}
+function storicoTrainerHtml(c, includiDialog) {
+  const st = storicoSchede(c.id);
+  if (!st.length) return '';
+  let h = '<details class="card" id="schede-precedenti"><summary>🗂️ Schede precedenti (' + st.length + ')</summary>'
+    + '<p style="color:#3c5546;font-size:.92em">Le vecchie schede di questo cliente, salvate in automatico quando ne crei una nuova. Puoi aprirle, stamparle o ripristinarle come scheda attuale: quella in uso finisce a sua volta qui, niente va perso.</p>';
+  st.forEach(v => {
+    const p = v.scheda || {};
+    ensureProps(p, c);
+    h += '<details style="border:1px solid #d8e6d8;border-radius:10px;padding:8px 12px;margin:8px 0"><summary style="cursor:pointer;font-weight:700;color:#0b3d2a;padding:6px 0">' + esc(etichettaStorico(v, false)) + (p.schema ? ' \u00b7 schema ' + esc(p.schema) : '') + '</summary>'
+      + planHtml(p, c.sesso, false, true)
+      + '<div class="row" style="margin-top:8px">'
+      + '<form method="post" action="/trainer/clienti/' + c.id + '/scheda-storico-ripristina" onsubmit="return confirm(\'Ripristinare questa scheda come scheda attuale? Quella in uso viene salvata nelle schede precedenti.\')"><input type="hidden" name="storicoId" value="' + esc(v.id) + '"><button class="sec" style="width:100%;padding:12px">\u21A9\uFE0F Ripristina come scheda attuale</button></form>'
+      + '<a class="btn sec" href="/trainer/clienti/' + c.id + '/stampa?storico=' + esc(v.id) + '" target="_blank" style="text-align:center;padding:12px">🖨 Stampa</a>'
+      + '<form method="post" action="/trainer/clienti/' + c.id + '/scheda-storico-elimina" onsubmit="return confirm(\'Eliminare definitivamente questa vecchia scheda?\')"><input type="hidden" name="storicoId" value="' + esc(v.id) + '"><button class="sec" style="width:100%;padding:12px;background:#fde8e8;color:#8b1a1a">Elimina</button></form>'
+      + '</div></details>';
+  });
+  return h + '</details>' + (includiDialog ? demoDialog() : '');
+}
+function storicoClienteHtml(c, includiDialog) {
+  const st = storicoSchede(c.id);
+  if (!st.length) return '';
+  let h = '<details class="card"><summary>🗂️ Le tue schede precedenti (' + st.length + ')</summary>'
+    + '<p style="color:#3c5546;font-size:.92em">Le schede che hai seguito in passato, da rivedere quando vuoi. La scheda da seguire adesso \u00e8 quella qui sopra.</p>';
+  st.forEach(v => {
+    const p = v.scheda || {};
+    ensureProps(p, c);
+    h += '<details style="border:1px solid #d8e6d8;border-radius:10px;padding:8px 12px;margin:8px 0"><summary style="cursor:pointer;font-weight:700;color:#0b3d2a;padding:6px 0">' + esc(etichettaStorico(v, true)) + '</summary>'
+      + planHtmlCliente(p, c.sesso, c.nome + ' ' + c.cognome, true)
+      + '</details>';
+  });
+  return h + '</details>' + (includiDialog ? demoDialog() : '');
+}
 function printPlan(c, p) {
   const repFrase = (e, inSup2) => { const pir = pirSeq(e); if (pir) return 'Serie piramidali: ' + pir.join(', ') + ' ripetizioni' + (inSup2 ? ', senza pausa tra gli esercizi della superserie' : ', pausa di ' + esc(e.recupero || '2 min') + ' tra le serie') + '. A ogni serie aumenta il carico.';
     const s = parseInt(e.serie, 10) || 0;
@@ -1283,7 +1346,7 @@ function anteprimaFoto(e, sex) {
   const base = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/' + slug + '/';
   return '<div style="display:flex;gap:6px;margin:6px 0;cursor:pointer" data-sex="' + esc(sex || 'maschile') + '" data-ex=\'' + esc(JSON.stringify(e)) + '\' onclick="openDemo(this)" title="Tocca per la dimostrazione completa">' + [0, 1].map(i => '<span style="position:relative;flex:1;max-width:200px"><img src="' + base + i + '.jpg" alt="' + esc(e.nome) + ' fase ' + (i + 1) + '" loading="lazy" style="width:100%;height:124px;object-fit:cover;border-radius:8px;border:1px solid #d8e6d8;display:block;background:#f4faf4" onerror="this.parentNode.style.display=\'none\'"><span style="position:absolute;top:4px;left:4px;background:#c0392b;color:#fff;font-weight:800;font-size:.72em;padding:1px 6px;border-radius:99px">' + (i + 1) + '</span></span>').join('') + '</div>';
 }
-function planHtmlCliente(p, sex, nomeCliente) {
+function planHtmlCliente(p, sex, nomeCliente, senzaDialog) {
   if (!p) return '<div class="card">Nessuna scheda assegnata al momento.</div>';
   let h = '<div class="card"><p style="margin:0;color:#0b3d2a"><strong>Ergys Mjeda Trainer&amp;Clienti</strong></p><h2 style="text-transform:uppercase;color:#0b3d2a;margin:6px 0">' + esc(titoloCliente(p.titolo, 'Programma di allenamento')) + '</h2><p style="margin:0">' + esc(testoCliente(p.obiettivoScheda)) + (p.livello ? ' \u00b7 ' + esc(testoCliente(p.livello)) : '') + '<br><strong>' + esc(nomeCliente || '') + '</strong>' + (p.generataIl ? ' \u2014 ' + esc(p.generataIl) : '') + '</p></div>';
   h += '<div class="card" style="border:2px solid #0b3d2a;background:#f2fbf5"><strong>ISTRUZIONI E AVVERTENZE</strong>' + (testoCliente(p.commenti) ? '<p>' + esc(testoCliente(p.commenti)) + '</p>' : (testoCliente(p.riepilogo) ? '<p>' + esc(testoCliente(p.riepilogo)) + '</p>' : '')) + '<p>Prima di intraprendere qualsiasi allenamento \u00e8 consigliabile effettuare una visita medica per l\u2019idoneit\u00e0 sportiva. Ogni allenamento deve avvenire sotto il controllo di personale professionalmente preparato e qualificato. Interrompere immediatamente l\u2019allenamento in caso di malessere o affaticamento anomalo.</p></div>';
@@ -1309,9 +1372,9 @@ function planHtmlCliente(p, sex, nomeCliente) {
     }
     h += '</div>';
   });
-  return h + demoDialog();
+  return h + (senzaDialog ? '' : demoDialog());
 }
-function planHtml(p, sex, isClient) {
+function planHtml(p, sex, isClient, senzaDialog) {
   if (!p) return '<div class="card">Nessuna scheda assegnata al momento.</div>';
   let h = `<div class="card"><h3>${esc(p.titolo || 'Scheda')} — schema ${esc(p.schema || '')}</h3>${p.obiettivoScheda ? '<p><strong>Obiettivo:</strong> ' + esc(p.obiettivoScheda) + (p.livello ? ' · <strong>Livello:</strong> ' + esc(p.livello) : '') + '</p>' : ''}<p>${esc(p.riepilogo || '')}</p>${p.commenti ? '<p><strong>Istruzioni del trainer:</strong> ' + esc(p.commenti) + '</p>' : ''}</div>`;
   (p.giorni || []).forEach(d => {
@@ -1332,7 +1395,7 @@ function planHtml(p, sex, isClient) {
     }
     h += '</div>';
   });
-  return h + demoDialog();
+  return h + (senzaDialog ? '' : demoDialog());
 }
 
 /* ---------- Pagine ---------- */
@@ -1764,7 +1827,7 @@ function trainerClient(c) {
   <p style="margin:6px 0 0">Codice invito da dare al cliente: <code style="font-size:1.15em;font-weight:800">${esc(c.codice)}</code></p>
   <nav class="shortcuts"><a href="#scheda">🏋️ Scheda</a><a href="#piano-alimentare">🍽️ Piano alimentare</a><a href="#messaggi">💬 Messaggi</a>${p ? `<a href="/trainer/clienti/${c.id}/stampa" target="_blank">🖨 Stampa</a>` : ''}</nav></div>
   <div class="card" id="scheda"><h3 style="margin-top:0">🏋️ Scheda</h3>
-  <p style="margin:0 0 10px;color:#3c5546">Scegli come crearla: <strong>con l'AI</strong> scrivendo tu le indicazioni, <strong>dal profilo</strong> in un attimo dai dati del cliente, oppure <strong>da zero</strong> componendola tu esercizio per esercizio. Per cambiarla a mano tocca <strong>«✏️ Modifica scheda»</strong>: si apre una pagina separata solo per le modifiche.</p>
+  <p style="margin:0 0 10px;color:#3c5546">Scegli come crearla: <strong>con l'AI</strong> scrivendo tu le indicazioni, <strong>dal profilo</strong> in un attimo dai dati del cliente, oppure <strong>da zero</strong> componendola tu esercizio per esercizio. Per cambiarla a mano tocca <strong>«✏️ Modifica scheda»</strong>: si apre una pagina separata solo per le modifiche. Quando crei una nuova scheda, la precedente resta salvata in <strong>«🗂️ Schede precedenti»</strong> qui sotto.</p>
   ${AI_KEY ? `<form method="post" action="/trainer/clienti/${c.id}/genera-ai"><label>Istruzioni per l'AI (facoltativo): scrivi tu come vuoi la scheda</label><textarea name="istruzioni" rows="3" maxlength="1000" placeholder="Es.: 4 giorni, petto due volte a settimana, niente squat (ginocchio), superserie petto-schiena il giorno 1, stripping alla leg extension con 40 kg, piramidale 10-8-6 alla panca con recupero 2 min"></textarea><button style="width:100%;padding:14px;font-size:1.05em">🤖 Genera scheda con AI</button></form><p style="font-size:.9em;color:#3c5546">L'AI segue le tue istruzioni con priorità e tiene conto di focus e limitazioni. Il cliente non vede come è stata creata: per lui è la tua scheda.</p>` : '<p style="font-size:.9em;color:#3c5546"><strong>AI non configurata:</strong> aggiungi la chiave GROQ_API_KEY nelle variabili d’ambiente del servizio su Render per generare le schede con l’intelligenza artificiale.</p>'}
   <div class="row">
   <form method="post" action="/trainer/clienti/${c.id}/genera"><button class="sec" style="width:100%;padding:14px">⚡ Genera dal profilo</button></form>
@@ -1774,6 +1837,7 @@ function trainerClient(c) {
   ${p ? `<p style="margin:14px 0 0"><a class="btn" href="/trainer/clienti/${c.id}/modifica-scheda" style="display:block;text-align:center;padding:16px;font-size:1.1em">✏️ Modifica scheda</a></p>` : ''}
   ${p ? `<details style="margin-top:12px"><summary>Proprietà scheda (titolo, obiettivo, commenti per il cliente)</summary><form method="post" action="/trainer/clienti/${c.id}/scheda-proprieta" style="margin-top:8px"><label>Denominazione <input name="titolo" value="${esc(p.titolo || 'Programma di allenamento')}"></label><label>Livello atletico attuale <select name="livello">${(LIVELLI_SCHEDA.includes(p.livello) ? LIVELLI_SCHEDA : [p.livello].concat(LIVELLI_SCHEDA)).map(l => `<option ${p.livello === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>Obiettivo allenamento <select name="obiettivoScheda">${OBIETTIVI_SCHEDA.map(o => `<option ${p.obiettivoScheda === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label><label>Commenti / istruzioni per il cliente <textarea name="commenti" rows="4">${esc(p.commenti || '')}</textarea></label><button class="sec">Salva proprietà</button> <a href="/trainer/clienti/${c.id}/stampa" target="_blank" style="font-weight:700;color:#0b3d2a">🖨 Stampa scheda</a></form></details>` : ''}
   </div>
+  ${storicoTrainerHtml(c, !p)}
   ${mealPlanSection(c)}
   <div class="card"><h3 style="margin-top:0">📈 Progressi del cliente</h3>
   <h4>Allenamenti registrati</h4>${logs.length ? logs.slice(0, 5).map(logRow).join('') + (logs.length > 5 ? `<details><summary>Mostra tutti (${logs.length})</summary>${logs.slice(5).map(logRow).join('')}</details>` : '') : '<p>Nessun allenamento registrato.</p>'}
@@ -1821,6 +1885,7 @@ function clientHome(c) {
   const msgs = db.messages.filter(m => m.clientId === c.id).slice().reverse();
   return layout('La mia scheda', `<div class="card"><h2>Ciao ${esc(c.nome)}!</h2><p>Questa è la tua area personale: vedi solo la tua scheda.</p></div>
   ${planHtmlCliente(p, c.sesso, c.nome + ' ' + c.cognome)}
+  ${storicoClienteHtml(c, !p)}
   ${db.mealPlans[c.id] ? mealPlanHtml(db.mealPlans[c.id]) : ''}
   <div class="card"><h3>Registra un allenamento</h3><form method="post" action="/app/allenamento"><label>Cosa hai allenato<input name="testo" required placeholder="Es. Giorno 1 completato"></label><label>Carichi usati<input name="carichi" placeholder="Es. Panca 40 kg, Squat 60 kg"></label><button>Salva allenamento</button></form></div>
   <div class="card"><h3>Registra le misure</h3><form method="post" action="/app/misure"><div class="row"><div><label>Peso (kg)<input name="peso"></label></div><div><label>Massa grassa %<input name="massa"></label></div></div><button>Salva misure</button></form></div>
@@ -1864,22 +1929,24 @@ const server = http.createServer(async (req, res) => {
       if (pth === '/trainer' && req.method === 'GET') return send(res, 200, trainerHome());
       if (pth === '/trainer/esercizi' && req.method === 'GET') return send(res, 200, exerciseLibrary());
       if (pth === '/trainer/clienti' && req.method === 'POST') { const b = await parseBody(req); const c = Object.assign({ id: id(), codice: code() }, readClientForm(b)); db.clients.push(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '#scheda'); }
-      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|genera-ai|scheda-testo|scheda-esercizio|scheda-aggiungi|scheda-vuota|scheda-giorno|scheda-proprieta|modifica-scheda|stampa|messaggio|piano-ai|piano-vuoto|piano-elimina|piano-proprieta|piano-modifica))?$/);
+      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|genera-ai|scheda-testo|scheda-esercizio|scheda-aggiungi|scheda-vuota|scheda-giorno|scheda-proprieta|scheda-storico-ripristina|scheda-storico-elimina|modifica-scheda|stampa|messaggio|piano-ai|piano-vuoto|piano-elimina|piano-proprieta|piano-modifica))?$/);
       if (m) {
         const c = db.clients.find(x => x.id === m[1]); if (!c) return send(res, 404, layout('Non trovato', '<div class="card">Cliente non trovato.</div>', 'Trainer'));
         const act = m[3];
         if (!act && req.method === 'GET') { db.messages.forEach(x => { if (x.clientId === c.id && x.da === 'cliente') x.letto = true; }); saveDb(); return send(res, 200, trainerClient(c)); }
         if (!act && req.method === 'POST') { Object.assign(c, readClientForm(await parseBody(req))); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'codice') { c.codice = code(); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
-        if (act === 'elimina') { db.clients = db.clients.filter(x => x.id !== c.id); delete db.plans[c.id]; delete db.mealPlans[c.id]; db.logs = db.logs.filter(x => x.clientId !== c.id); db.measurements = db.measurements.filter(x => x.clientId !== c.id); db.messages = db.messages.filter(x => x.clientId !== c.id); saveDb(); return redirect(res, '/trainer'); }
+        if (act === 'elimina') { db.clients = db.clients.filter(x => x.id !== c.id); delete db.plans[c.id]; if (db.planHistory) delete db.planHistory[c.id]; delete db.mealPlans[c.id]; db.logs = db.logs.filter(x => x.clientId !== c.id); db.measurements = db.measurements.filter(x => x.clientId !== c.id); db.messages = db.messages.filter(x => x.clientId !== c.id); saveDb(); return redirect(res, '/trainer'); }
         if (act === 'modifica-scheda' && req.method === 'GET') { if (!db.plans[c.id]) return redirect(res, '/trainer/clienti/' + c.id + '#scheda'); return send(res, 200, trainerClientEdit(c)); }
-        if (act === 'stampa' && req.method === 'GET') { const p = db.plans[c.id]; if (!p) return redirect(res, '/trainer/clienti/' + c.id); ensureProps(p, c); return send(res, 200, printPlan(c, p)); }
+        if (act === 'stampa' && req.method === 'GET') { const sid = u.searchParams.get('storico'); const voce = sid ? storicoSchede(c.id).find(v => v.id === sid) : null; const p = voce ? voce.scheda : db.plans[c.id]; if (!p) return redirect(res, '/trainer/clienti/' + c.id); ensureProps(p, c); return send(res, 200, printPlan(c, p)); }
         if (act === 'scheda-proprieta') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur) { ensureProps(cur, c); if ((b.titolo || '').trim()) cur.titolo = b.titolo.trim().slice(0, 80); if (LIVELLI_SCHEDA.includes(b.livello)) cur.livello = b.livello; if (OBIETTIVI_SCHEDA.includes(b.obiettivoScheda)) cur.obiettivoScheda = b.obiettivoScheda; cur.commenti = (b.commenti || '').slice(0, 2000); db.plans[c.id] = cur; saveDb(); } return redirect(res, '/trainer/clienti/' + c.id); }
-        if (act === 'genera') { db.plans[c.id] = generatePlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '#scheda'); }
-        if (act === 'genera-ai') { try { const bAI = await parseBody(req); const p = await generatePlanAI(c, String(bAI.istruzioni || '').slice(0, 1000)); if (!p) return send(res, 400, layout('AI non configurata', '<div class="card"><h2>AI non configurata</h2><p>Manca la chiave del servizio AI (GROQ_API_KEY, gratis su console.groq.com) nelle impostazioni del server su Render.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); db.plans[c.id] = p; saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '#scheda'); } catch (e) { return send(res, 502, layout('Generazione AI non riuscita', '<div class="card"><h2>Generazione con AI non riuscita</h2><p>' + esc(e.message || 'Errore del servizio AI') + '</p><p>La scheda precedente non è stata toccata. Puoi riprovare o usare «Genera scheda dal profilo».</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); } }
+        if (act === 'genera') { sostituisciScheda(c, generatePlan(c)); saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '#scheda'); }
+        if (act === 'genera-ai') { try { const bAI = await parseBody(req); const p = await generatePlanAI(c, String(bAI.istruzioni || '').slice(0, 1000)); if (!p) return send(res, 400, layout('AI non configurata', '<div class="card"><h2>AI non configurata</h2><p>Manca la chiave del servizio AI (GROQ_API_KEY, gratis su console.groq.com) nelle impostazioni del server su Render.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); sostituisciScheda(c, p); saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '#scheda'); } catch (e) { return send(res, 502, layout('Generazione AI non riuscita', '<div class="card"><h2>Generazione con AI non riuscita</h2><p>' + esc(e.message || 'Errore del servizio AI') + '</p><p>La scheda precedente non è stata toccata. Puoi riprovare o usare «Genera scheda dal profilo».</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); } }
+        if (act === 'scheda-storico-ripristina') { const b = await parseBody(req); const st = storicoSchede(c.id); const ix = st.findIndex(v => v.id === b.storicoId); if (ix >= 0) { const voce = st.splice(ix, 1)[0]; archiviaSchedaCorrente(c); db.plans[c.id] = voce.scheda; saveDb(); } return redirect(res, '/trainer/clienti/' + c.id + '#scheda'); }
+        if (act === 'scheda-storico-elimina') { const b = await parseBody(req); const st = storicoSchede(c.id); const ix = st.findIndex(v => v.id === b.storicoId); if (ix >= 0) { st.splice(ix, 1); saveDb(); } return redirect(res, '/trainer/clienti/' + c.id + '#schede-precedenti'); }
         if (act === 'scheda-esercizio') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10), ei = parseInt(b.idx, 10); const day = cur.giorni[gi]; if (day && day.esercizi[ei]) { if (b.azione === 'piramidale' && !parsePiramidale(b.pirSeq)) { return send(res, 400, layout('Piramidale non valido', '<div class="card"><p class="err">Sequenza piramidale non valida: scrivi da 2 a 6 numeri da 1 a 100, es. 10-8-6.</p><p><a class="btn" href="/trainer/clienti/' + c.id + '/modifica-scheda">Torna alla modifica scheda</a></p></div>', 'trainer')); } else if (b.azione === 'piramidale') { const pir = parsePiramidale(b.pirSeq); const ex = day.esercizi[ei]; ex.piramidale = pir; ex.serie = pir.length; ex.ripetizioni = pir.join('-'); ex.recupero = (b.pirRecupero || '').trim().slice(0, 30) || '2 min'; } else if (b.azione === 'piramidale-off') { delete day.esercizi[ei].piramidale; } else if (b.azione === 'rimuovi') { day.esercizi.splice(ei, 1); } else if (b.azione === 'unisci') { if (ei > 0) { day.esercizi[ei].conSopra = true; delete day.esercizi[ei].superset; } } else if (b.azione === 'separa') { delete day.esercizi[ei].conSopra; delete day.esercizi[ei].superset; } else if (b.azione === 'stripping') { const sc = parseInt(b.scalate, 10); const n = (sc >= 1 && sc <= 4) ? sc : 2; day.esercizi[ei].stripping = true; day.esercizi[ei].scalate = n; day.esercizi[ei].stripCarico = (b.stripCarico || '').trim().slice(0, 30); const calo = parseInt(b.stripCalo, 10); day.esercizi[ei].stripCalo = (calo >= 5 && calo <= 60) ? calo : 25; const passi = []; for (let k = 0; k < n; k++) { passi.push({ reps: (b['sp_reps_' + k] || '').trim().slice(0, 20) }); } day.esercizi[ei].stripPassi = passi; } else if (b.azione === 'preset777') { day.esercizi[ei].stripping = true; day.esercizi[ei].scalate = 2; day.esercizi[ei].ripetizioni = '7'; if (b.stripCarico != null) day.esercizi[ei].stripCarico = (b.stripCarico || '').trim().slice(0, 30); const calo7 = parseInt(b.stripCalo, 10); if (calo7 >= 5 && calo7 <= 60) day.esercizi[ei].stripCalo = calo7; day.esercizi[ei].stripCalo = 25; day.esercizi[ei].stripPassi = [{ reps: '7' }, { reps: '7' }]; delete day.esercizi[ei].piramidale; } else if (b.azione === 'stripping-off') { delete day.esercizi[ei].stripping; delete day.esercizi[ei].scalate; delete day.esercizi[ei].stripPassi; delete day.esercizi[ei].stripCarico; delete day.esercizi[ei].stripCalo; } else if (b.azione === 'parametri') { const sv = parseInt(b.serie, 10); if (sv >= 1 && sv <= 20) day.esercizi[ei].serie = sv; if (b.ripmin != null || b.ripmax != null) { const mn = (b.ripmin || '').trim(), mx = (b.ripmax || '').trim(); if (mn || mx) day.esercizi[ei].ripetizioni = (mn && mx && mn !== mx) ? mn + '-' + mx : (mn || mx); } else if ((b.ripetizioni || '').trim()) day.esercizi[ei].ripetizioni = b.ripetizioni.trim().slice(0, 30); if ((b.recupero || '').trim()) day.esercizi[ei].recupero = b.recupero.trim().slice(0, 30); const pirP = pirSeq(day.esercizi[ei]); if (pirP) { day.esercizi[ei].serie = pirP.length; day.esercizi[ei].ripetizioni = pirP.join('-'); } if (day.esercizi[ei].stripping && b.stripCarico != null) { const sc2 = parseInt(b.scalate, 10); const n2 = (sc2 >= 1 && sc2 <= 4) ? sc2 : (day.esercizi[ei].scalate || 2); day.esercizi[ei].scalate = n2; day.esercizi[ei].stripCarico = (b.stripCarico || '').trim().slice(0, 30); const calo2 = parseInt(b.stripCalo, 10); day.esercizi[ei].stripCalo = (calo2 >= 5 && calo2 <= 60) ? calo2 : 25; const passi2 = []; for (let k = 0; k < n2; k++) { passi2.push({ reps: (b['sp_reps_' + k] || '').trim().slice(0, 20) }); } day.esercizi[ei].stripPassi = passi2; } } else { const lib = EX.find(x => x.n === b.nuovo); if (lib) { const old = day.esercizi[ei]; day.esercizi[ei] = { nome: lib.n, muscolo: lib.m, serie: old.serie, ripetizioni: old.ripetizioni, recupero: old.recupero, note: lib.cues[0], errore: lib.err, indicazioni: lib.cues, foto: lib.f || null, tipo: lib.tipo || 'multi', conSopra: old.conSopra || null, superset: old.superset || null, stripping: old.stripping || null, scalate: old.scalate || null, stripPassi: old.stripPassi || null, stripCarico: old.stripCarico || null, stripCalo: old.stripCalo != null ? old.stripCalo : null, piramidale: old.piramidale || null }; } } delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } } return redirect(res, '/trainer/clienti/' + c.id + '/modifica-scheda'); }
         if (act === 'scheda-aggiungi') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10); const day = cur.giorni[gi]; const lib = EX.find(x => x.n === b.nuovo); if (day && lib && !day.esercizi.find(x => x.nome === lib.n)) { const sch2 = schemeFor({ forza: num(c.forza, 0), ipertrofia: num(c.ipertrofia, 50), definizione: num(c.definizione, 0) }); const newEx = { nome: lib.n, muscolo: lib.m, serie: sch2.sets, ripetizioni: sch2.reps, recupero: sch2.rest, note: lib.cues[0], errore: lib.err, indicazioni: lib.cues, foto: lib.f || null, tipo: lib.tipo || 'multi' }; if (b.conSopra === '1' && day.esercizi.length) newEx.conSopra = true; day.esercizi.push(newEx); delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } } return redirect(res, '/trainer/clienti/' + c.id + '/modifica-scheda'); }
-        if (act === 'scheda-vuota') { db.plans[c.id] = emptyPlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '/modifica-scheda'); }
+        if (act === 'scheda-vuota') { sostituisciScheda(c, emptyPlan(c)); saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '/modifica-scheda'); }
         if (act === 'scheda-giorno') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10); if (b.azione === 'aggiungi') { cur.giorni.push({ giorno: 'Giorno ' + (cur.giorni.length + 1), focus: (b.focus || '').trim() || 'Da definire', esercizi: [] }); } else if (cur.giorni[gi]) { if (b.azione === 'focus') { cur.giorni[gi].focus = (b.focus || '').trim() || cur.giorni[gi].focus; } else if (b.azione === 'rimuovi-giorno') { cur.giorni.splice(gi, 1); cur.giorni.forEach((d2, i2) => { d2.giorno = 'Giorno ' + (i2 + 1); }); } } delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } return redirect(res, '/trainer/clienti/' + c.id + '/modifica-scheda'); }
         if (act === 'scheda-testo') { const b = await parseBody(req); const cur = db.plans[c.id] || generatePlan(c); cur.testoLibero = b.testo || ''; cur.riepilogo = (b.testo || '').split('\n')[0] || cur.riepilogo; db.plans[c.id] = cur; saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '/modifica-scheda'); }
         if (act === 'piano-ai') { try { const bP = await parseBody(req); const mp = await generateMealPlanAI(c, String(bP.istruzioni || '').slice(0, 1000), bP.kcalTarget, bP.protTarget); if (!mp) return send(res, 400, layout('AI non configurata', '<div class="card"><h2>AI non configurata</h2><p>Manca la chiave del servizio AI nelle impostazioni del server su Render.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); db.mealPlans[c.id] = mp; saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '#piano-alimentare'); } catch (e) { return send(res, 502, layout('Piano alimentare AI non riuscito', '<div class="card"><h2>Generazione piano alimentare con AI non riuscita</h2><p>' + esc(e.message || 'Errore del servizio AI') + '</p><p>Il piano precedente non è stato toccato. Puoi riprovare o comporlo a mano.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); } }
