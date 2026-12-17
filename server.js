@@ -125,22 +125,29 @@ const SCHEMI = {
 const GEN_EXCLUDE = /stretching|allungament|snatch|strappo|\bclean\b|jerk|slancio|pliometric|plyo|box jump|box skip|slitta|\bsled\b|tire|flip|circonduzion|tecnica di corsa|\bskip\b|halo|pirate|around the world|lancio|throw|\bcarry\b|farmer|yoke|atlas|\bkeg\b|sandbag|battle rope|windmill|turkish|get-up|muscle-up|muscle up|handstand|rope climb|bear crawl|inchworm|burpee|mountain climber|jumping|\bjump\b|\bhop\b|skater|agility|ladder|shadow|dietro il collo|dietro la nuca|lento dietro|in ginocchio|asciugamano|elastico|fitball|palla medica|medicine ball|bosu|\btrx\b|suspension|salti|balzi|\bsalto\b|velocit|carioca|scivolament|accelerazione|sprint|shuffle|tocco delle punte|jammer|svend|see-saw|iron cross|\bstretch\b|circus|tecnica di|collo con disco|para press|rickshaw|car drivers|rotazioni con disco|con partner|manuali in posizione|pistol|automassaggio|balance|retroversione|frankenstein|anti-gravity|guillotine|scaption/i;
 const GEN_EXCLUDE_SLUG = /stretch|jump|hop|bound|skip|sprint|shuffle|snatch|clean|jerk|throw|slam|toss|flip|carry|sandbag|yoke|atlas|keg|sled|tire|climb|crawl|burpee|mountain|windmill|turkish|get_up|muscle_up|handstand|plyo|depth|tuck|skater|ladder|cone|agility|shadow|boxing|swim|drill|jammer|svend|see.saw|iron_cross|axle|pinch|car_deadlift|behind|speed_|_speed|quick|carioca|wall_|toe_touch/i;
 const genOk = e => !GEN_EXCLUDE.test(e.n) && !(e.f && GEN_EXCLUDE_SLUG.test(e.f));
+/* Esperienza cliente: neofita / intermedio (~1 anno) / 2-4 anni / avanzato (5+ anni).
+   expLevel 2.5 = intermedio-avanzato: esercizi di livello 3 come l'avanzato,
+   +1 serie solo sul fondamentale, stesso numero di esercizi dell'intermedio. */
+const ESPERIENZA_TESTO = { 'neofita': 'neofita (ha appena iniziato)', 'intermedio': 'circa 1 anno di allenamento', '2-4anni': '2-4 anni di allenamento', 'avanzato': '5 anni o pi\u00f9 di allenamento' };
+function esperienzaTesto(c) { return ESPERIENZA_TESTO[c && c.esperienza] || ESPERIENZA_TESTO.neofita; }
+function expLevel(c) { return c && c.esperienza === 'avanzato' ? 3 : c && c.esperienza === '2-4anni' ? 2.5 : c && c.esperienza === 'intermedio' ? 2 : 1; }
 function generatePlan(c) {
   const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
-  const expLv = c.esperienza === 'avanzato' ? 3 : c.esperienza === 'intermedio' ? 2 : 1;
+  const expLv = expLevel(c);
   const mix = { forza: num(c.forza, 0), ipertrofia: num(c.ipertrofia, 50), definizione: num(c.definizione, 0) };
   const sch = SCHEMI[c.obiettivo] || SCHEMI[schemeFor(mix).label === 'Forza' ? 'forza' : schemeFor(mix).label === 'Definizione' ? 'definizione' : 'massa'];
   const splits = days <= 2 ? [['gambe', 'spinta', 'core'], ['trazione', 'gambe', 'core']]
     : days === 3 ? [['spinta', 'core'], ['gambe'], ['trazione', 'core']]
     : days === 4 ? [['spinta'], ['gambe'], ['trazione'], ['gambe', 'core']]
     : [['spinta'], ['gambe'], ['trazione'], ['gambe'], ['spinta', 'trazione', 'core'], ['gambe', 'cardio']];
-  const perDay = Math.max(3, Math.min(7, Math.round((parseInt(c.durata, 10) || 60) / 15) + expLv - 1));
+  const perDay = Math.max(3, Math.min(7, Math.round((parseInt(c.durata, 10) || 60) / 15) + Math.floor(expLv) - 1));
   const planDays = [];
   const schemeForRole = (role, e) => {
     const s = Object.assign({}, sch[role]);
     if (role === 'core' && e && (e.iso || /plank|vacuum|hollow|isometric/i.test(e.n || e.nome || '')) && s.repsIso) s.reps = s.repsIso;
     if (expLv === 1 && role === 'principale') { s.sets = Math.max(3, s.sets - 1); if (['forza', 'forza-massa', 'forza-definizione', 'tutti'].includes(c.obiettivo)) s.reps = '5'; }
     if (expLv === 3 && (role === 'principale' || role === 'secondario')) s.sets += 1;
+    if (expLv === 2.5 && role === 'principale') s.sets += 1;
     return s;
   };
   for (let d = 0; d < days; d++) {
@@ -158,7 +165,7 @@ function generatePlan(c) {
     const rotate = (list, seed) => list.length ? list.slice(seed % list.length).concat(list.slice(0, seed % list.length)) : list;
     mainGroups.forEach((g, gi) => {
       const q = quota[g];
-      const cand = EX.filter(e => e.g === g && eqOk(e, c.attrezzatura) && e.lv <= (expLv === 3 ? 3 : 2) && genOk(e));
+      const cand = EX.filter(e => e.g === g && eqOk(e, c.attrezzatura) && e.lv <= (expLv >= 2.5 ? 3 : 2) && genOk(e));
       if (!cand.length || q < 1) return;
       const seed = seedFor(g);
       const armKind = g === 'spinta' ? 'tricip' : g === 'trazione' ? 'bicip' : null;
@@ -183,7 +190,7 @@ function generatePlan(c) {
       }
     });
     if (hasCore) {
-      const cand = EX.filter(e => e.g === 'core' && eqOk(e, c.attrezzatura) && e.lv <= (expLv === 3 ? 3 : 2) && genOk(e));
+      const cand = EX.filter(e => e.g === 'core' && eqOk(e, c.attrezzatura) && e.lv <= (expLv >= 2.5 ? 3 : 2) && genOk(e));
       const seed = seedFor('core');
       const fond = cand.filter(e => e.orig);
       const list = rotate(fond, seed).concat(rotate(cand.filter(e => !e.orig), seed));
@@ -202,7 +209,7 @@ function generatePlan(c) {
   const p0 = schemeForRole('principale'), s0 = schemeForRole('secondario'), i0 = schemeForRole('isolamento');
   return {
     generataIl: today(), schema: sch.label,
-    riepilogo: `Scheda per ${c.nome} ${c.cognome} — obiettivo: ${sch.label.toLowerCase()}, ${days} giorni a settimana, livello ${c.esperienza}. Schema da trainer: fondamentali ${p0.sets} serie da ${p0.reps} ripetizioni con recupero ${p0.rest}; complementari ${s0.sets} serie da ${s0.reps} con recupero ${s0.rest}; isolamento ${i0.sets} serie da ${i0.reps} con recupero ${i0.rest}${sch.finisher ? '; finisher cardio ' + sch.finisher + ' minuti a fine seduta' : ''}. Esercizi in ordine: prima i fondamentali pesanti, poi i complementari, infine isolamento e core. Progressioni ${c.sesso === 'femminile' ? 'con incrementi di carico piccoli sulla parte superiore e recuperi leggermente pi\u00f9 brevi nel lavoro accessorio' : 'con incrementi di carico regolari quando completi tutte le ripetizioni con tecnica pulita'}.`,
+    riepilogo: `Scheda per ${c.nome} ${c.cognome} — obiettivo: ${sch.label.toLowerCase()}, ${days} giorni a settimana, livello ${esperienzaTesto(c)}. Schema da trainer: fondamentali ${p0.sets} serie da ${p0.reps} ripetizioni con recupero ${p0.rest}; complementari ${s0.sets} serie da ${s0.reps} con recupero ${s0.rest}; isolamento ${i0.sets} serie da ${i0.reps} con recupero ${i0.rest}${sch.finisher ? '; finisher cardio ' + sch.finisher + ' minuti a fine seduta' : ''}. Esercizi in ordine: prima i fondamentali pesanti, poi i complementari, infine isolamento e core. Progressioni ${c.sesso === 'femminile' ? 'con incrementi di carico piccoli sulla parte superiore e recuperi leggermente pi\u00f9 brevi nel lavoro accessorio' : 'con incrementi di carico regolari quando completi tutte le ripetizioni con tecnica pulita'}.`,
     giorni: planDays
   };
 }
@@ -318,7 +325,7 @@ async function generatePlanAIPerGiorno(c, days, sch, cand, numOf, profilo) {
 async function generatePlanAI(c, istruzioni) {
   if (!AI_KEY) return null;
   const days = Math.min(6, Math.max(1, parseInt(c.giorni, 10) || 3));
-  const expLv = c.esperienza === 'avanzato' ? 3 : c.esperienza === 'intermedio' ? 2 : 1;
+  const expLv = expLevel(c);
   const mix = { forza: num(c.forza, 0), ipertrofia: num(c.ipertrofia, 50), definizione: num(c.definizione, 0) };
   const sch = schemeFor(mix);
   const cand = EX.filter(e => eqOk(e, c.attrezzatura) && e.lv <= expLv + 1 && genOk(e));
@@ -328,7 +335,7 @@ async function generatePlanAI(c, istruzioni) {
   const lista = Object.keys(perGruppo).map(g => g.toUpperCase() + ': ' + perGruppo[g].join(', ')).join('\n');
   const profilo = [
     'Nome: ' + c.nome + ' ' + c.cognome + ', et\u00e0 ' + (c.eta || 'n.d.') + ', sesso ' + c.sesso,
-    'Esperienza: ' + c.esperienza,
+    'Esperienza: ' + esperienzaTesto(c),
     'Obiettivo (mix): forza ' + mix.forza + '%, ipertrofia/massa ' + mix.ipertrofia + '%, definizione ' + mix.definizione + '% \u2014 schema dominante: ' + sch.label,
     'Giorni a settimana: ' + days + ', durata sessione: ' + (c.durata || 60) + ' minuti',
     'Attrezzatura: ' + c.attrezzatura,
@@ -850,11 +857,11 @@ function stripSteps(e) {
   return out;
 }
 const OBIETTIVI_SCHEDA = ['Allenamento cardio PHA', 'Allenamento monofrequenza', 'Allenamento multifrequenza', 'Aumento della massa muscolare', 'Allenamento PHA', 'Aumento della resistenza', 'Aumento della forza', 'Tonificazione muscolare', 'Allenamento a circuito', 'Dimagrimento'];
-const LIVELLI_SCHEDA = ['Principiante (atleta da meno di 6 mesi)', 'Intermedio (atleta da 6 a 18 mesi)', 'Avanzato (atleta da oltre 18 mesi)'];
+const LIVELLI_SCHEDA = ['Principiante (atleta da meno di 6 mesi)', 'Intermedio (atleta da 6 a 18 mesi)', 'Intermedio-avanzato (atleta da 2 a 4 anni)', 'Avanzato (atleta da 5 anni o pi\u00f9)'];
 function ensureProps(p, c) {
   if (!p) return;
   if (!p.titolo) p.titolo = 'Programma di allenamento';
-  if (!p.livello) p.livello = c.esperienza === 'avanzato' ? LIVELLI_SCHEDA[2] : c.esperienza === 'intermedio' ? LIVELLI_SCHEDA[1] : LIVELLI_SCHEDA[0];
+  if (!p.livello) p.livello = c.esperienza === 'avanzato' ? LIVELLI_SCHEDA[3] : c.esperienza === '2-4anni' ? LIVELLI_SCHEDA[2] : c.esperienza === 'intermedio' ? LIVELLI_SCHEDA[1] : LIVELLI_SCHEDA[0];
   if (!p.obiettivoScheda) { const map = { 'forza': 'Aumento della forza', 'massa': 'Aumento della massa muscolare', 'definizione': 'Dimagrimento', 'forza-massa': 'Aumento della massa muscolare', 'forza-definizione': 'Aumento della forza', 'massa-definizione': 'Tonificazione muscolare', 'misto': 'Tonificazione muscolare' }; p.obiettivoScheda = map[c.obiettivo] || 'Tonificazione muscolare'; }
   if (p.commenti == null) p.commenti = '';
 }
@@ -1068,7 +1075,7 @@ function clientForm(c, action) {
   <div class="row"><div><label>Nome<input name="nome" required value="${v('nome')}"></label></div><div><label>Cognome<input name="cognome" required value="${v('cognome')}"></label></div></div>
   <div class="row"><div><label>Età<input name="eta" type="number" min="10" max="100" value="${v('eta')}"></label></div>
   <div><span style="font-size:.9em;color:#3c5546">Sesso — la scheda e le dimostrazioni si adattano</span><div class="row"><label class="sexcard"><img src="${FOTO_UOMO}" alt="Uomo"><input type="radio" name="sesso" value="maschile" ${c.sesso !== 'femminile' ? 'checked' : ''}>Maschile</label><label class="sexcard"><img src="${FOTO_DONNA}" alt="Donna"><input type="radio" name="sesso" value="femminile" ${c.sesso === 'femminile' ? 'checked' : ''}>Femminile</label></div></div></div>
-  <label>Esperienza<select name="esperienza"><option value="neofita" ${c.esperienza === 'neofita' ? 'selected' : ''}>Neofita (ha appena iniziato)</option><option value="intermedio" ${c.esperienza === 'intermedio' ? 'selected' : ''}>Si allena da circa 1 anno</option><option value="avanzato" ${c.esperienza === 'avanzato' ? 'selected' : ''}>Si allena da 5 anni o più</option></select></label>
+  <label>Esperienza<select name="esperienza"><option value="neofita" ${c.esperienza === 'neofita' ? 'selected' : ''}>Neofita (ha appena iniziato)</option><option value="intermedio" ${c.esperienza === 'intermedio' ? 'selected' : ''}>Si allena da circa 1 anno</option><option value="2-4anni" ${c.esperienza === '2-4anni' ? 'selected' : ''}>Si allena da 2-4 anni</option><option value="avanzato" ${c.esperienza === 'avanzato' ? 'selected' : ''}>Si allena da 5 anni o più</option></select></label>
   <p style="font-size:.9em;color:#3c5546;margin:2px 0 6px">Obiettivo — tocca una casella: la scheda si genera su questa scelta</p>
   <div class="row">
   <label class="goalcard"><input type="radio" name="obiettivo" value="forza" ${chk('forza')}>Forza</label>
@@ -1283,7 +1290,7 @@ async function generateMealPlanAI(c, istruzioni, kcalForm, protForm) {
   if (!AI_KEY) return null;
   const profilo = [
     'Cliente: ' + c.nome + ' ' + c.cognome + ', ' + (c.eta || '?') + ' anni, ' + (c.sesso === 'femminile' ? 'donna' : 'uomo'),
-    'Esperienza in palestra: ' + (c.esperienza || 'intermedio') + ', si allena ' + (c.giorni || 3) + ' giorni a settimana',
+    'Esperienza in palestra: ' + esperienzaTesto(c) + ', si allena ' + (c.giorni || 3) + ' giorni a settimana',
     'Obiettivo: ' + (c.obiettivo || 'massa'),
     c.focus ? 'Focus: ' + c.focus : '',
     c.limitazioni ? 'Limitazioni/intolleranze da rispettare: ' + c.limitazioni : ''
@@ -1433,7 +1440,7 @@ function trainerClient(c) {
   </div>
   ${p ? planHtml(p, c.sesso, false) : '<p>Nessuna scheda ancora: creala con uno dei tre modi qui sopra.</p>'}
   ${p ? `<p style="margin:14px 0 0"><a class="btn" href="/trainer/clienti/${c.id}/modifica-scheda" style="display:block;text-align:center;padding:16px;font-size:1.1em">✏️ Modifica scheda</a></p>` : ''}
-  ${p ? `<details style="margin-top:12px"><summary>Proprietà scheda (titolo, obiettivo, commenti per il cliente)</summary><form method="post" action="/trainer/clienti/${c.id}/scheda-proprieta" style="margin-top:8px"><label>Denominazione <input name="titolo" value="${esc(p.titolo || 'Programma di allenamento')}"></label><label>Livello atletico attuale <select name="livello">${LIVELLI_SCHEDA.map(l => `<option ${p.livello === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>Obiettivo allenamento <select name="obiettivoScheda">${OBIETTIVI_SCHEDA.map(o => `<option ${p.obiettivoScheda === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label><label>Commenti / istruzioni per il cliente <textarea name="commenti" rows="4">${esc(p.commenti || '')}</textarea></label><button class="sec">Salva proprietà</button> <a href="/trainer/clienti/${c.id}/stampa" target="_blank" style="font-weight:700;color:#0b3d2a">🖨 Stampa scheda</a></form></details>` : ''}
+  ${p ? `<details style="margin-top:12px"><summary>Proprietà scheda (titolo, obiettivo, commenti per il cliente)</summary><form method="post" action="/trainer/clienti/${c.id}/scheda-proprieta" style="margin-top:8px"><label>Denominazione <input name="titolo" value="${esc(p.titolo || 'Programma di allenamento')}"></label><label>Livello atletico attuale <select name="livello">${(LIVELLI_SCHEDA.includes(p.livello) ? LIVELLI_SCHEDA : [p.livello].concat(LIVELLI_SCHEDA)).map(l => `<option ${p.livello === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>Obiettivo allenamento <select name="obiettivoScheda">${OBIETTIVI_SCHEDA.map(o => `<option ${p.obiettivoScheda === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label><label>Commenti / istruzioni per il cliente <textarea name="commenti" rows="4">${esc(p.commenti || '')}</textarea></label><button class="sec">Salva proprietà</button> <a href="/trainer/clienti/${c.id}/stampa" target="_blank" style="font-weight:700;color:#0b3d2a">🖨 Stampa scheda</a></form></details>` : ''}
   </div>
   ${mealPlanSection(c)}
   <div class="card"><h3 style="margin-top:0">📈 Progressi del cliente</h3>
