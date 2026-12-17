@@ -12,7 +12,7 @@ const SESSION_SECRET = process.env.SESSION_SECRET || 'segreto-di-sviluppo-da-cam
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
-function emptyDb() { return { clients: [], plans: {}, planHistory: {}, mealPlans: {}, logs: [], measurements: [], messages: [] }; }
+function emptyDb() { return { clients: [], plans: {}, planHistory: {}, mealPlans: {}, mealHistory: {}, logs: [], measurements: [], messages: [] }; }
 function loadDb() {
   try { const d = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); return Object.assign(emptyDb(), d); }
   catch (e) { return emptyDb(); }
@@ -1258,6 +1258,59 @@ function storicoClienteHtml(c, includiDialog) {
   });
   return h + '</details>' + (includiDialog ? demoDialog() : '');
 }
+
+/* ---------- Storico piani alimentari precedenti ----------
+   Quando un nuovo piano sostituisce quello corrente (AI o da zero), il precedente
+   viene archiviato qui con data e kcal obiettivo: mai perso. Le modifiche manuali
+   (grammi, alimenti, proprietà) non creano copie. Piani vuoti non si archiviano. */
+function pianoHaAlimenti(mp) {
+  return !!(mp && (mp.giorni || []).some(g => g && (g.pasti || []).some(p => p && Array.isArray(p.alimenti) && p.alimenti.length)));
+}
+function storicoPiani(clientId) {
+  if (!db.mealHistory || typeof db.mealHistory !== 'object') db.mealHistory = {};
+  if (!Array.isArray(db.mealHistory[clientId])) db.mealHistory[clientId] = [];
+  return db.mealHistory[clientId];
+}
+function archiviaPianoCorrente(c) {
+  const cur = db.mealPlans[c.id];
+  if (!pianoHaAlimenti(cur)) return false;
+  storicoPiani(c.id).unshift({ id: id(), archiviataIl: today(), piano: JSON.parse(JSON.stringify(cur)) });
+  return true;
+}
+function sostituisciPiano(c, nuovo) { archiviaPianoCorrente(c); db.mealPlans[c.id] = nuovo; }
+function etichettaStoricoPiano(v, perCliente) {
+  const mp = (v && v.piano) || {};
+  const titolo = perCliente ? titoloCliente(mp.titolo, 'Piano alimentare') : (mp.titolo || 'Piano alimentare');
+  return dataIt(v.archiviataIl) + ' \u2014 ' + titolo + (mp.kcalTarget ? ' \u00b7 circa ' + mp.kcalTarget + ' kcal al giorno' : '');
+}
+function storicoPianiTrainerHtml(c) {
+  const st = storicoPiani(c.id);
+  if (!st.length) return '';
+  let h = '<details class="card" id="piani-precedenti"><summary>🍽️ Piani alimentari precedenti (' + st.length + ')</summary>'
+    + '<p style="color:#3c5546;font-size:.92em">I vecchi piani alimentari di questo cliente, salvati in automatico quando ne crei uno nuovo. Puoi aprirli in sola lettura o ripristinarli come piano attuale: quello in uso finisce a sua volta qui, niente va perso.</p>';
+  st.forEach(v => {
+    const mp = v.piano || {};
+    h += '<details style="border:1px solid #d8e6d8;border-radius:10px;padding:8px 12px;margin:8px 0"><summary style="cursor:pointer;font-weight:700;color:#0b3d2a;padding:6px 0">' + esc(etichettaStoricoPiano(v, false)) + (mp.conAI ? ' \u00b7 🤖 Generato con AI' : '') + '</summary>'
+      + mealPlanHtml(mp)
+      + '<div class="row" style="margin-top:8px">'
+      + '<form method="post" action="/trainer/clienti/' + c.id + '/piano-storico-ripristina" onsubmit="return confirm(\'Ripristinare questo piano come piano alimentare attuale? Quello in uso viene salvato nei piani precedenti.\')"><input type="hidden" name="storicoId" value="' + esc(v.id) + '"><button class="sec" style="width:100%;padding:12px">\u21A9\uFE0F Ripristina come piano attuale</button></form>'
+      + '<form method="post" action="/trainer/clienti/' + c.id + '/piano-storico-elimina" onsubmit="return confirm(\'Eliminare definitivamente questo vecchio piano alimentare?\')"><input type="hidden" name="storicoId" value="' + esc(v.id) + '"><button class="sec" style="width:100%;padding:12px;background:#fde8e8;color:#8b1a1a">Elimina</button></form>'
+      + '</div></details>';
+  });
+  return h + '</details>';
+}
+function storicoPianiClienteHtml(c) {
+  const st = storicoPiani(c.id);
+  if (!st.length) return '';
+  let h = '<details class="card"><summary>🍽️ I tuoi piani alimentari precedenti (' + st.length + ')</summary>'
+    + '<p style="color:#3c5546;font-size:.92em">I piani alimentari che hai seguito in passato, da rivedere quando vuoi. Il piano da seguire adesso \u00e8 quello qui sopra.</p>';
+  st.forEach(v => {
+    h += '<details style="border:1px solid #d8e6d8;border-radius:10px;padding:8px 12px;margin:8px 0"><summary style="cursor:pointer;font-weight:700;color:#0b3d2a;padding:6px 0">' + esc(etichettaStoricoPiano(v, true)) + '</summary>'
+      + mealPlanHtml(v.piano || {})
+      + '</details>';
+  });
+  return h + '</details>';
+}
 function printPlan(c, p) {
   const repFrase = (e, inSup2) => { const pir = pirSeq(e); if (pir) return 'Serie piramidali: ' + pir.join(', ') + ' ripetizioni' + (inSup2 ? ', senza pausa tra gli esercizi della superserie' : ', pausa di ' + esc(e.recupero || '2 min') + ' tra le serie') + '. A ogni serie aumenta il carico.';
     const s = parseInt(e.serie, 10) || 0;
@@ -1803,7 +1856,7 @@ function mealPlanSection(c) {
       + '<p style="font-size:.9em;color:#3c5546">Se indichi kcal e proteine (nei campi o nelle istruzioni), il sistema regola le quantità in grammi per centrarle in ogni giornata.</p>'
       + '<p style="font-size:.9em;color:#3c5546">L\'AI crea 7 giorni con calorie e macro calcolati; poi puoi correggere tutto a mano qui sotto.</p>';
   }
-  h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-vuoto" onsubmit="return confirm(\'Creare un piano alimentare vuoto da zero? Sostituisce il piano attuale: poi lo componi tu alimento per alimento.\')"><button class="sec">Crea piano alimentare da zero (lo compongo io)</button></form>';
+  h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-vuoto" onsubmit="return confirm(\'Creare un piano alimentare vuoto da zero? Il piano attuale resta salvato nei piani precedenti: poi lo componi tu alimento per alimento.\')"><button class="sec">Crea piano alimentare da zero (lo compongo io)</button></form>';
   if (mp) {
     h += mealPlanEditor(mp, c);
     h += '<form method="post" action="/trainer/clienti/' + c.id + '/piano-elimina" onsubmit="return confirm(\'Eliminare il piano alimentare di questo cliente?\')"><button class="sec">Elimina piano alimentare</button></form>';
@@ -1839,6 +1892,7 @@ function trainerClient(c) {
   </div>
   ${storicoTrainerHtml(c, !p)}
   ${mealPlanSection(c)}
+  ${storicoPianiTrainerHtml(c)}
   <div class="card"><h3 style="margin-top:0">📈 Progressi del cliente</h3>
   <h4>Allenamenti registrati</h4>${logs.length ? logs.slice(0, 5).map(logRow).join('') + (logs.length > 5 ? `<details><summary>Mostra tutti (${logs.length})</summary>${logs.slice(5).map(logRow).join('')}</details>` : '') : '<p>Nessun allenamento registrato.</p>'}
   <h4>Misure</h4>${meas.length ? meas.slice(0, 5).map(measRow).join('') + (meas.length > 5 ? `<details><summary>Mostra tutte (${meas.length})</summary>${meas.slice(5).map(measRow).join('')}</details>` : '') : '<p>Nessuna misura registrata.</p>'}</div>
@@ -1887,6 +1941,7 @@ function clientHome(c) {
   ${planHtmlCliente(p, c.sesso, c.nome + ' ' + c.cognome)}
   ${storicoClienteHtml(c, !p)}
   ${db.mealPlans[c.id] ? mealPlanHtml(db.mealPlans[c.id]) : ''}
+  ${storicoPianiClienteHtml(c)}
   <div class="card"><h3>Registra un allenamento</h3><form method="post" action="/app/allenamento"><label>Cosa hai allenato<input name="testo" required placeholder="Es. Giorno 1 completato"></label><label>Carichi usati<input name="carichi" placeholder="Es. Panca 40 kg, Squat 60 kg"></label><button>Salva allenamento</button></form></div>
   <div class="card"><h3>Registra le misure</h3><form method="post" action="/app/misure"><div class="row"><div><label>Peso (kg)<input name="peso"></label></div><div><label>Massa grassa %<input name="massa"></label></div></div><button>Salva misure</button></form></div>
   <div class="card"><h3>Messaggi con il trainer</h3>${msgs.length ? msgs.map(m => `<p><strong>${m.da === 'cliente' ? 'Tu' : 'Trainer'}:</strong> ${esc(m.testo)} <small>(${esc(m.data)})</small></p>`).join('') : '<p>Nessun messaggio.</p>'}
@@ -1929,14 +1984,14 @@ const server = http.createServer(async (req, res) => {
       if (pth === '/trainer' && req.method === 'GET') return send(res, 200, trainerHome());
       if (pth === '/trainer/esercizi' && req.method === 'GET') return send(res, 200, exerciseLibrary());
       if (pth === '/trainer/clienti' && req.method === 'POST') { const b = await parseBody(req); const c = Object.assign({ id: id(), codice: code() }, readClientForm(b)); db.clients.push(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '#scheda'); }
-      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|genera-ai|scheda-testo|scheda-esercizio|scheda-aggiungi|scheda-vuota|scheda-giorno|scheda-proprieta|scheda-storico-ripristina|scheda-storico-elimina|modifica-scheda|stampa|messaggio|piano-ai|piano-vuoto|piano-elimina|piano-proprieta|piano-modifica))?$/);
+      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|genera-ai|scheda-testo|scheda-esercizio|scheda-aggiungi|scheda-vuota|scheda-giorno|scheda-proprieta|scheda-storico-ripristina|scheda-storico-elimina|modifica-scheda|stampa|messaggio|piano-ai|piano-vuoto|piano-elimina|piano-proprieta|piano-modifica|piano-storico-ripristina|piano-storico-elimina))?$/);
       if (m) {
         const c = db.clients.find(x => x.id === m[1]); if (!c) return send(res, 404, layout('Non trovato', '<div class="card">Cliente non trovato.</div>', 'Trainer'));
         const act = m[3];
         if (!act && req.method === 'GET') { db.messages.forEach(x => { if (x.clientId === c.id && x.da === 'cliente') x.letto = true; }); saveDb(); return send(res, 200, trainerClient(c)); }
         if (!act && req.method === 'POST') { Object.assign(c, readClientForm(await parseBody(req))); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'codice') { c.codice = code(); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
-        if (act === 'elimina') { db.clients = db.clients.filter(x => x.id !== c.id); delete db.plans[c.id]; if (db.planHistory) delete db.planHistory[c.id]; delete db.mealPlans[c.id]; db.logs = db.logs.filter(x => x.clientId !== c.id); db.measurements = db.measurements.filter(x => x.clientId !== c.id); db.messages = db.messages.filter(x => x.clientId !== c.id); saveDb(); return redirect(res, '/trainer'); }
+        if (act === 'elimina') { db.clients = db.clients.filter(x => x.id !== c.id); delete db.plans[c.id]; if (db.planHistory) delete db.planHistory[c.id]; delete db.mealPlans[c.id]; if (db.mealHistory) delete db.mealHistory[c.id]; db.logs = db.logs.filter(x => x.clientId !== c.id); db.measurements = db.measurements.filter(x => x.clientId !== c.id); db.messages = db.messages.filter(x => x.clientId !== c.id); saveDb(); return redirect(res, '/trainer'); }
         if (act === 'modifica-scheda' && req.method === 'GET') { if (!db.plans[c.id]) return redirect(res, '/trainer/clienti/' + c.id + '#scheda'); return send(res, 200, trainerClientEdit(c)); }
         if (act === 'stampa' && req.method === 'GET') { const sid = u.searchParams.get('storico'); const voce = sid ? storicoSchede(c.id).find(v => v.id === sid) : null; const p = voce ? voce.scheda : db.plans[c.id]; if (!p) return redirect(res, '/trainer/clienti/' + c.id); ensureProps(p, c); return send(res, 200, printPlan(c, p)); }
         if (act === 'scheda-proprieta') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur) { ensureProps(cur, c); if ((b.titolo || '').trim()) cur.titolo = b.titolo.trim().slice(0, 80); if (LIVELLI_SCHEDA.includes(b.livello)) cur.livello = b.livello; if (OBIETTIVI_SCHEDA.includes(b.obiettivoScheda)) cur.obiettivoScheda = b.obiettivoScheda; cur.commenti = (b.commenti || '').slice(0, 2000); db.plans[c.id] = cur; saveDb(); } return redirect(res, '/trainer/clienti/' + c.id); }
@@ -1949,9 +2004,11 @@ const server = http.createServer(async (req, res) => {
         if (act === 'scheda-vuota') { sostituisciScheda(c, emptyPlan(c)); saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '/modifica-scheda'); }
         if (act === 'scheda-giorno') { const b = await parseBody(req); const cur = db.plans[c.id]; if (cur && cur.giorni) { const gi = parseInt(b.giorno, 10); if (b.azione === 'aggiungi') { cur.giorni.push({ giorno: 'Giorno ' + (cur.giorni.length + 1), focus: (b.focus || '').trim() || 'Da definire', esercizi: [] }); } else if (cur.giorni[gi]) { if (b.azione === 'focus') { cur.giorni[gi].focus = (b.focus || '').trim() || cur.giorni[gi].focus; } else if (b.azione === 'rimuovi-giorno') { cur.giorni.splice(gi, 1); cur.giorni.forEach((d2, i2) => { d2.giorno = 'Giorno ' + (i2 + 1); }); } } delete cur.testoLibero; db.plans[c.id] = cur; saveDb(); } return redirect(res, '/trainer/clienti/' + c.id + '/modifica-scheda'); }
         if (act === 'scheda-testo') { const b = await parseBody(req); const cur = db.plans[c.id] || generatePlan(c); cur.testoLibero = b.testo || ''; cur.riepilogo = (b.testo || '').split('\n')[0] || cur.riepilogo; db.plans[c.id] = cur; saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '/modifica-scheda'); }
-        if (act === 'piano-ai') { try { const bP = await parseBody(req); const mp = await generateMealPlanAI(c, String(bP.istruzioni || '').slice(0, 1000), bP.kcalTarget, bP.protTarget); if (!mp) return send(res, 400, layout('AI non configurata', '<div class="card"><h2>AI non configurata</h2><p>Manca la chiave del servizio AI nelle impostazioni del server su Render.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); db.mealPlans[c.id] = mp; saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '#piano-alimentare'); } catch (e) { return send(res, 502, layout('Piano alimentare AI non riuscito', '<div class="card"><h2>Generazione piano alimentare con AI non riuscita</h2><p>' + esc(e.message || 'Errore del servizio AI') + '</p><p>Il piano precedente non è stato toccato. Puoi riprovare o comporlo a mano.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); } }
-        if (act === 'piano-vuoto') { db.mealPlans[c.id] = emptyMealPlan(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'piano-ai') { try { const bP = await parseBody(req); const mp = await generateMealPlanAI(c, String(bP.istruzioni || '').slice(0, 1000), bP.kcalTarget, bP.protTarget); if (!mp) return send(res, 400, layout('AI non configurata', '<div class="card"><h2>AI non configurata</h2><p>Manca la chiave del servizio AI nelle impostazioni del server su Render.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); sostituisciPiano(c, mp); saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '#piano-alimentare'); } catch (e) { return send(res, 502, layout('Piano alimentare AI non riuscito', '<div class="card"><h2>Generazione piano alimentare con AI non riuscita</h2><p>' + esc(e.message || 'Errore del servizio AI') + '</p><p>Il piano precedente non è stato toccato. Puoi riprovare o comporlo a mano.</p><p><a href="/trainer/clienti/' + c.id + '">← Torna al cliente</a></p></div>', 'Trainer')); } }
+        if (act === 'piano-vuoto') { sostituisciPiano(c, emptyMealPlan(c)); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'piano-elimina') { delete db.mealPlans[c.id]; saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'piano-storico-ripristina') { const b = await parseBody(req); const st = storicoPiani(c.id); const ix = st.findIndex(v => v.id === b.storicoId); if (ix >= 0) { const voce = st.splice(ix, 1)[0]; archiviaPianoCorrente(c); db.mealPlans[c.id] = voce.piano; saveDb(); } return redirect(res, '/trainer/clienti/' + c.id + '#piano-alimentare'); }
+        if (act === 'piano-storico-elimina') { const b = await parseBody(req); const st = storicoPiani(c.id); const ix = st.findIndex(v => v.id === b.storicoId); if (ix >= 0) { st.splice(ix, 1); saveDb(); } return redirect(res, '/trainer/clienti/' + c.id + '#piani-precedenti'); }
         if (act === 'piano-proprieta') { const b = await parseBody(req); const mp = db.mealPlans[c.id]; if (mp) { if ((b.titolo || '').trim()) mp.titolo = b.titolo.trim().slice(0, 80); mp.kcalTarget = (b.kcalTarget || '').trim().slice(0, 10); mp.note = (b.note || '').trim().slice(0, 1000); saveDb(); } return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'piano-modifica') { const b = await parseBody(req); const mp = db.mealPlans[c.id]; if (mp && mp.giorni) { const gi = parseInt(b.giorno, 10), pi = parseInt(b.pasto, 10), ai2 = parseInt(b.idx, 10); const gd = mp.giorni[gi]; const ps = gd && gd.pasti ? gd.pasti[pi] : null;
           if (b.azione === 'aggiungi-giorno') mp.giorni.push({ giorno: 'Giorno ' + (mp.giorni.length + 1), pasti: pastiVuoti() });
