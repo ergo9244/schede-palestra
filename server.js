@@ -390,8 +390,131 @@ const FOTO_HERO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palest
 const FOTO_HERO_DONNA = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-donna.jpg';
 const FOTO_ALIMENTAZIONE = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-alimentazione.jpg';
 const FOTO_ALIMENTAZIONE_2 = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-alimentazione-2.jpg';
+/* ---------- PWA: sito installabile come app sul telefono ---------- */
+const PWA_MANIFEST = JSON.stringify({
+  name: 'Ergys Mjeda Trainer&Clienti',
+  short_name: 'Ergys Trainer',
+  description: 'Schede di allenamento e piani alimentari personalizzati, seguiti dal tuo personal trainer.',
+  lang: 'it',
+  start_url: '/',
+  scope: '/',
+  display: 'standalone',
+  orientation: 'portrait',
+  background_color: '#0b3d2a',
+  theme_color: '#0b3d2a',
+  categories: ['fitness', 'health'],
+  icons: [
+    { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+    { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+  ]
+});
+const PWA_ICONS = {
+  '/icon-192.png': 'icon-192.png',
+  '/icon-512.png': 'icon-512.png',
+  '/icon-maskable-512.png': 'icon-maskable-512.png',
+  '/apple-touch-icon.png': 'apple-touch-icon.png',
+  '/favicon.ico': 'icon-192.png'
+};
+/* Service worker minimale: in cache solo asset statici (icone, manifest,
+   immagini hero pubbliche). Pagine e dati cliente/schede MAI in cache:
+   sempre dalla rete, cosi' sono freschi e privati. Offline: pagina semplice. */
+const PWA_SW = [
+  "const CACHE = 'ergys-trainer-v1';",
+  "const STATICI = ['/offline', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png'];",
+  "self.addEventListener('install', function (e) {",
+  "  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(STATICI); }).then(function () { return self.skipWaiting(); }));",
+  "});",
+  "self.addEventListener('activate', function (e) {",
+  "  e.waitUntil(caches.keys().then(function (keys) {",
+  "    return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));",
+  "  }).then(function () { return self.clients.claim(); }));",
+  "});",
+  "self.addEventListener('fetch', function (e) {",
+  "  var req = e.request;",
+  "  if (req.method !== 'GET') return;",
+  "  var url = new URL(req.url);",
+  "  if (req.mode === 'navigate') {",
+  "    e.respondWith(fetch(req).catch(function () { return caches.match('/offline'); }));",
+  "    return;",
+  "  }",
+  "  var statico = STATICI.indexOf(url.pathname) !== -1;",
+  "  var hero = url.hostname === 'raw.githubusercontent.com' && url.pathname.indexOf('/ergo9244/schede-palestra/') === 0;",
+  "  if (statico || hero) {",
+  "    e.respondWith(caches.match(req).then(function (hit) {",
+  "      var rete = fetch(req).then(function (res) {",
+  "        if (res && (res.ok || res.type === 'opaque')) {",
+  "          var copia = res.clone();",
+  "          caches.open(CACHE).then(function (c) { c.put(req, copia); });",
+  "        }",
+  "        return res;",
+  "      }).catch(function () { return hit; });",
+  "      return hit || rete;",
+  "    }));",
+  "  }",
+  "  /* tutto il resto (pagine, dati, foto esercizi): solo rete, niente cache */",
+  "});"
+].join('\n');
+const PWA_HEAD = '<link rel="manifest" href="/manifest.webmanifest">'
+  + '<meta name="theme-color" content="#0b3d2a">'
+  + '<link rel="icon" type="image/png" href="/icon-192.png">'
+  + '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'
+  + '<meta name="mobile-web-app-capable" content="yes">'
+  + '<meta name="apple-mobile-web-app-capable" content="yes">'
+  + '<meta name="apple-mobile-web-app-status-bar-style" content="default">'
+  + '<meta name="apple-mobile-web-app-title" content="Ergys Trainer">';
+const PWA_REGISTER_JS = "if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function () {}); }); }";
+const INSTALL_HTML = '<div id="installApp" class="card" style="display:none;border:2px solid #16a34a">'
+  + '<div style="display:flex;gap:12px;align-items:center">'
+  + '<img src="/icon-192.png" alt="" style="width:54px;height:54px;border-radius:12px;flex:none">'
+  + '<div style="flex:1;min-width:0"><strong>📲 Installa l\'app sul telefono</strong>'
+  + '<p id="installTesto" style="margin:4px 0 0;font-size:.92em;color:#3c5546">Icona sulla schermata Home, scheda e piano alimentare sempre a portata di mano.</p></div>'
+  + '<button type="button" id="installChiudi" class="sec" aria-label="Chiudi" style="flex:none;padding:8px 12px">✕</button></div>'
+  + '<p id="installAzione" style="margin:12px 0 0"><button type="button" id="installBtn" style="display:block;width:100%;text-align:center;padding:14px;font-size:1.05em">📲 Installa l\'app</button></p></div>';
+const INSTALL_JS = [
+  "(function () {",
+  "  var box = document.getElementById('installApp');",
+  "  if (!box) return;",
+  "  var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;",
+  "  if (standalone) return;",
+  "  var KEY = 'installAppChiusoIl';",
+  "  try {",
+  "    var chiuso = parseInt(localStorage.getItem(KEY) || '0', 10);",
+  "    if (chiuso && Date.now() - chiuso < 30 * 24 * 60 * 60 * 1000) return;",
+  "  } catch (e) {}",
+  "  function chiudi() {",
+  "    box.style.display = 'none';",
+  "    try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {}",
+  "  }",
+  "  document.getElementById('installChiudi').addEventListener('click', chiudi);",
+  "  var isIOS = /iphone|ipad|ipod/i.test(window.navigator.userAgent);",
+  "  if (isIOS) {",
+  "    document.getElementById('installTesto').textContent = 'Su iPhone: tocca Condividi (il quadrato con la freccia in su), poi «Aggiungi alla schermata Home» e conferma con Aggiungi.';",
+  "    document.getElementById('installAzione').style.display = 'none';",
+  "    box.style.display = 'block';",
+  "    return;",
+  "  }",
+  "  var promptEvento = null;",
+  "  window.addEventListener('beforeinstallprompt', function (e) {",
+  "    e.preventDefault();",
+  "    promptEvento = e;",
+  "    box.style.display = 'block';",
+  "  });",
+  "  document.getElementById('installBtn').addEventListener('click', function () {",
+  "    if (!promptEvento) return;",
+  "    promptEvento.prompt();",
+  "    promptEvento.userChoice.then(function () { promptEvento = null; box.style.display = 'none'; });",
+  "  });",
+  "  window.addEventListener('appinstalled', function () { box.style.display = 'none'; });",
+  "})();"
+].join('\n');
+function offlinePage() {
+  return layout('Offline', '<div class="card" style="text-align:center"><img src="/icon-192.png" alt="" style="width:84px;height:84px;border-radius:18px">'
+    + '<h2>Sei offline</h2><p>Controlla la connessione internet e riprova: scheda e piano alimentare si caricano appena torna la rete.</p>'
+    + '<p><a class="btn" href="/">Riprova</a></p></div>', '');
+}
 function layout(title, body, who) {
-  return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} — Ergys Mjeda Trainer&amp;Clienti</title><style>${CSS}</style></head><body><header><strong>🏋️ Ergys Mjeda — Trainer&amp;Clienti</strong><span>${who ? esc(who) + ' · <a href="/logout">Esci</a>' : '<a href="/privacy">Privacy</a>'}</span></header><main>${body}</main><script>${DEMO_JS}</script><script>document.addEventListener('submit',function(){try{sessionStorage.setItem('scrollPos:'+location.pathname, String(window.scrollY));}catch(e){}});window.addEventListener('load',function(){try{var k='scrollPos:'+location.pathname;var y=sessionStorage.getItem(k);if(y!==null){sessionStorage.removeItem(k);window.scrollTo(0,parseInt(y,10));}}catch(e){}});</script></body></html>`;
+  return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${PWA_HEAD}<title>${esc(title)} — Ergys Mjeda Trainer&amp;Clienti</title><style>${CSS}</style></head><body><header><strong>🏋️ Ergys Mjeda — Trainer&amp;Clienti</strong><span>${who ? esc(who) + ' · <a href="/logout">Esci</a>' : '<a href="/privacy">Privacy</a>'}</span></header><main>${body}</main><script>${DEMO_JS}</script><script>${PWA_REGISTER_JS}</script><script>document.addEventListener('submit',function(){try{sessionStorage.setItem('scrollPos:'+location.pathname, String(window.scrollY));}catch(e){}});window.addEventListener('load',function(){try{var k='scrollPos:'+location.pathname;var y=sessionStorage.getItem(k);if(y!==null){sessionStorage.removeItem(k);window.scrollTo(0,parseInt(y,10));}}catch(e){}});</script></body></html>`;
 }
 const DEMO_JS = `
 function mk(a){return {H:a[0],N:a[1],S:a[2],E:a[3],W:a[4],P:a[5],K:a[6],A:a[7],E2:a[8],W2:a[9],K2:a[10],A2:a[11]};}
@@ -890,6 +1013,7 @@ function homePage() {
   <p style="margin:0"><a class="btn" href="/login" style="display:block;text-align:center;padding:15px;font-size:1.08em;margin:0 0 10px">🏋️ Entra come trainer</a></p>
   <p style="margin:0"><a class="btn sec" href="/cliente" style="display:block;text-align:center;padding:15px;font-size:1.08em;margin:0">🔑 Entra con il tuo codice invito</a></p>
   <p style="margin:10px 0 0;font-size:.88em;color:#3c5546">Sei un cliente seguito dal trainer? Usa il codice invito personale che ti ha dato Ergys.</p></div>
+  ${INSTALL_HTML}
   <div style="position:relative;border-radius:14px;overflow:hidden;margin-bottom:14px;background:#04150c">
     <img src="${FOTO_HERO_DONNA}" alt="Atleta che si allena duramente con le battle rope" style="width:100%;height:260px;object-fit:cover;object-position:left center;display:block;opacity:.92">
     <div style="position:absolute;inset:0;background:linear-gradient(270deg,rgba(3,20,12,.88) 20%,rgba(3,20,12,.3) 60%,rgba(3,20,12,0) 100%)"></div>
@@ -916,7 +1040,7 @@ function homePage() {
   <p style="margin:6px 0">\u2705 <strong>Superserie e stripping</strong> guidati, con carichi calcolati per te</p>
   <p style="margin:6px 0">\u2705 <strong>Piano alimentare personalizzato</strong> con calorie e proteine su misura</p>
   <p style="margin:6px 0">\u2705 <strong>Contatto diretto</strong> con il tuo trainer, misure e progressi sempre sotto controllo</p>
-  <p style="margin:12px 0 0"><a href="/privacy">Informativa privacy (bozza)</a></p></div>`, '');
+  <p style="margin:12px 0 0"><a href="/privacy">Informativa privacy (bozza)</a></p></div><script>${INSTALL_JS}</script>`, '');
 }
 function trainerLogin(msg) {
   return layout('Login trainer', `<div class="card"><h2>Accesso trainer</h2>${msg ? `<p class="err">${esc(msg)}</p>` : ''}
@@ -1379,6 +1503,16 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'); const pth = u.pathname; const s = session(req);
   try {
     if (pth === '/') return send(res, 200, homePage());
+    if (pth === '/manifest.webmanifest') { res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' }); return res.end(PWA_MANIFEST); }
+    if (pth === '/sw.js') { res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' }); return res.end(PWA_SW); }
+    if (pth === '/offline') return send(res, 200, offlinePage());
+    if (PWA_ICONS[pth]) {
+      try {
+        const buf = fs.readFileSync(path.join(__dirname, PWA_ICONS[pth]));
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=604800' });
+        return res.end(buf);
+      } catch (e) { return send(res, 404, layout('Non trovato', '<div class="card">Icona non trovata.</div>', '')); }
+    }
     if (pth === '/privacy') return send(res, 200, layout('Privacy', PRIVACY, ''));
     if (pth === '/logout') { const t = cookies(req).sid; if (t) sessions.delete(t); return redirect(res, '/'); }
     if (pth === '/login' && req.method === 'GET') return send(res, 200, trainerLogin());
