@@ -1451,8 +1451,251 @@ function planHtml(p, sex, isClient, senzaDialog) {
   return h + (senzaDialog ? '' : demoDialog());
 }
 
+
+/* ---------- Codice cliente facile da condividere ----------
+   Link personale: SITE_URL + '/?codice=XXXX-XXXX' precompila il codice invito.
+   Sicurezza: il link contiene lo stesso codice segreto che il trainer darebbe a
+   voce; chi ha il link puo' entrare come quel cliente finche' il codice non
+   viene rigenerato (rigenerarlo invalida vecchi link, messaggi e QR).
+   Va quindi condiviso in privato col cliente, come il codice stesso. */
+const SITE_URL = 'https://schede-palestra-trainer-clienti.onrender.com';
+function linkCliente(c) { return SITE_URL + '/?codice=' + encodeURIComponent(c.codice); }
+function messaggioCliente(c) {
+  const nome = String(c.nome || '').trim();
+  return 'Ciao' + (nome ? ' ' + nome : '') + '! 💪\n'
+    + 'Questa è la tua area personale con scheda di allenamento e piano alimentare sempre aggiornati:\n'
+    + linkCliente(c) + '\n'
+    + 'Il tuo codice invito è: ' + c.codice + '\n'
+    + 'Tocca il link: trovi il codice già inserito, premi «Entra» e sei dentro.\n'
+    + 'Vuoi l\'app sul telefono? Android: apri il link con Chrome e tocca «Installa l\'app». iPhone: Safari → Condividi → Aggiungi alla schermata Home.\n'
+    + 'Se hai problemi a entrare, scrivimi pure!\n'
+    + '— Ergys';
+}
+function linkWhatsApp(c) { return 'https://wa.me/?text=' + encodeURIComponent(messaggioCliente(c)).replace(/'/g, '%27'); }
+function codiceDaUrl(v) { return String(v == null ? '' : v).trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20); }
+
+/* QR code generato in locale (nessuna libreria esterna, nessun servizio
+   terzo: il codice cliente non esce dal server). Modo byte, correzione
+   errori M, versioni 1-6 (fino a 106 byte: il link personale e' ~66). */
+const QR_M = [null,
+  { totale: 26, ec: 10, blocchi: 1, allinea: [], resto: 0 },
+  { totale: 44, ec: 16, blocchi: 1, allinea: [6, 18], resto: 7 },
+  { totale: 70, ec: 26, blocchi: 1, allinea: [6, 22], resto: 7 },
+  { totale: 100, ec: 18, blocchi: 2, allinea: [6, 26], resto: 7 },
+  { totale: 134, ec: 24, blocchi: 2, allinea: [6, 30], resto: 7 },
+  { totale: 172, ec: 16, blocchi: 4, allinea: [6, 34], resto: 7 }];
+const QR_EXP = [], QR_LOG = new Array(256).fill(0);
+(function () { let x = 1; for (let i = 0; i < 255; i++) { QR_EXP[i] = x; QR_LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; } for (let i = 255; i < 512; i++) QR_EXP[i] = QR_EXP[i - 255]; })();
+function qrMul(a, b) { return (a && b) ? QR_EXP[QR_LOG[a] + QR_LOG[b]] : 0; }
+function qrEcDati(dati, ecLen) {
+  let gen = [1];
+  for (let i = 0; i < ecLen; i++) { const ng = new Array(gen.length + 1).fill(0); for (let j = 0; j < gen.length; j++) { ng[j] ^= qrMul(gen[j], QR_EXP[i]); ng[j + 1] ^= gen[j]; } gen = ng; }
+  const resto = new Array(ecLen).fill(0);
+  dati.forEach(b => { const fattore = b ^ resto.shift(); resto.push(0); for (let i = 0; i < ecLen; i++) resto[i] ^= qrMul(gen[ecLen - 1 - i], fattore); });
+  return resto;
+}
+function qrCodewords(testo) {
+  const bytes = Array.from(Buffer.from(String(testo), 'utf8'));
+  for (let v = 1; v <= 6; v++) {
+    const spec = QR_M[v];
+    const datiLen = spec.totale - spec.ec * spec.blocchi;
+    if (bytes.length + 2 > datiLen) continue;
+    const bits = [];
+    const push = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    push(0x4, 4); push(bytes.length, 8); bytes.forEach(b => push(b, 8));
+    push(0, Math.min(4, datiLen * 8 - bits.length));
+    while (bits.length % 8) bits.push(0);
+    const dati = [];
+    for (let i = 0; i < bits.length; i += 8) { let b = 0; for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j]; dati.push(b); }
+    for (let pad = 0xec; dati.length < datiLen; pad ^= 0xec ^ 0x11) dati.push(pad);
+    const perBlocco = datiLen / spec.blocchi;
+    const blocchiDati = [], blocchiEc = [];
+    for (let i = 0; i < spec.blocchi; i++) { const blocco = dati.slice(i * perBlocco, (i + 1) * perBlocco); blocchiDati.push(blocco); blocchiEc.push(qrEcDati(blocco, spec.ec)); }
+    const out = [];
+    for (let i = 0; i < perBlocco; i++) blocchiDati.forEach(b => out.push(b[i]));
+    for (let i = 0; i < spec.ec; i++) blocchiEc.forEach(b => out.push(b[i]));
+    return { versione: v, codewords: out, resto: spec.resto };
+  }
+  return null;
+}
+function qrMatrice(testo) {
+  const q = qrCodewords(testo);
+  if (!q) return null;
+  const spec = QR_M[q.versione];
+  const size = q.versione * 4 + 17;
+  const bitDati = [];
+  q.codewords.forEach(b => { for (let i = 7; i >= 0; i--) bitDati.push((b >>> i) & 1); });
+  for (let i = 0; i < q.resto; i++) bitDati.push(0);
+  const maschera = (m, x, y) => {
+    switch (m) {
+      case 0: return (x + y) % 2 === 0;
+      case 1: return y % 2 === 0;
+      case 2: return x % 3 === 0;
+      case 3: return (x + y) % 3 === 0;
+      case 4: return (Math.floor(y / 2) + Math.floor(x / 3)) % 2 === 0;
+      case 5: return (x * y) % 2 + (x * y) % 3 === 0;
+      case 6: return ((x * y) % 2 + (x * y) % 3) % 2 === 0;
+      default: return ((x + y) % 2 + (x * y) % 3) % 2 === 0;
+    }
+  };
+  function costruisci(m) {
+    const mod = Array.from({ length: size }, () => new Array(size).fill(false));
+    const funz = Array.from({ length: size }, () => new Array(size).fill(false));
+    const set = (x, y, scuro) => { if (x >= 0 && x < size && y >= 0 && y < size) { mod[y][x] = !!scuro; funz[y][x] = true; } };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    [[3, 3], [size - 4, 3], [3, size - 4]].forEach(([cx, cy]) => {
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const dist = Math.max(Math.abs(dx), Math.abs(dy));
+        set(cx + dx, cy + dy, dist !== 2 && dist !== 4);
+      }
+    });
+    const pos = spec.allinea;
+    pos.forEach((cy, iy) => pos.forEach((cx, ix) => {
+      if ((ix === 0 && iy === 0) || (ix === 0 && iy === pos.length - 1) || (ix === pos.length - 1 && iy === 0)) return;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    }));
+    const formatBits = () => {
+      const datiFmt = m; // livello M = 00, quindi dati = 00 + maschera
+      let rem = datiFmt;
+      for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      return ((datiFmt << 10) | rem) ^ 0x5412;
+    };
+    const disegnaFormato = () => {
+      const bits = formatBits();
+      const bit = i => ((bits >>> i) & 1) !== 0;
+      for (let i = 0; i <= 5; i++) set(8, i, bit(i));
+      set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(i));
+      set(8, size - 8, true);
+    };
+    disegnaFormato(); // riserva le celle formato prima dei dati
+    let bi = 0;
+    for (let destra = size - 1; destra >= 1; destra -= 2) {
+      if (destra === 6) destra = 5;
+      for (let vert = 0; vert < size; vert++) {
+        for (let j = 0; j < 2; j++) {
+          const x = destra - j;
+          const su = ((destra + 1) & 2) === 0;
+          const y = su ? size - 1 - vert : vert;
+          if (!funz[y][x]) {
+            let scuro = bi < bitDati.length ? bitDati[bi++] === 1 : false;
+            if (maschera(m, x, y)) scuro = !scuro;
+            mod[y][x] = scuro;
+          }
+        }
+      }
+    }
+    disegnaFormato();
+    return mod;
+  }
+  let migliore = null, migliorPunteggio = Infinity;
+  for (let m = 0; m < 8; m++) {
+    const mod = costruisci(m);
+    let scuri = 0, adiacenti = 0;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      if (mod[y][x]) scuri++;
+      if (x + 1 < size && mod[y][x] === mod[y][x + 1]) adiacenti++;
+      if (y + 1 < size && mod[y][x] === mod[y + 1][x]) adiacenti++;
+    }
+    const punteggio = adiacenti + Math.abs(scuri * 20 - size * size * 10);
+    if (punteggio < migliorPunteggio) { migliorPunteggio = punteggio; migliore = mod; }
+  }
+  return migliore;
+}
+function qrSvg(testo, px) {
+  const mod = qrMatrice(testo);
+  if (!mod) return '';
+  const size = mod.length, bordo = 4, tot = size + bordo * 2;
+  let d = '';
+  for (let y = 0; y < size; y++) {
+    let x = 0;
+    while (x < size) {
+      if (!mod[y][x]) { x++; continue; }
+      let fine = x;
+      while (fine < size && mod[y][fine]) fine++;
+      d += 'M' + (x + bordo) + ' ' + (y + bordo) + 'h' + (fine - x) + 'v1h-' + (fine - x) + 'z';
+      x = fine;
+    }
+  }
+  const dim = px || 190;
+  return '<svg width="' + dim + '" height="' + dim + '" viewBox="0 0 ' + tot + ' ' + tot + '" role="img" aria-label="QR code per entrare nella tua area cliente" style="background:#fff;border:1px solid #cfe0cf;border-radius:10px;max-width:100%;height:auto"><rect width="' + tot + '" height="' + tot + '" fill="#fff"/><path d="' + d + '" fill="#0b3d2a"/></svg>';
+}
+const CONDIVIDI_JS = [
+  "(function () {",
+  "  var feedback = document.getElementById('codiceFeedback');",
+  "  var timer = null;",
+  "  function mostra(testo) {",
+  "    if (!feedback) return;",
+  "    feedback.textContent = testo;",
+  "    if (timer) clearTimeout(timer);",
+  "    timer = setTimeout(function () { feedback.textContent = ''; }, 3000);",
+  "  }",
+  "  function copia(testo, ok) {",
+  "    function fatto() { mostra(ok); }",
+  "    function fallback() {",
+  "      var ta = document.createElement('textarea');",
+  "      ta.value = testo; ta.setAttribute('readonly', '');",
+  "      ta.style.position = 'fixed'; ta.style.opacity = '0';",
+  "      document.body.appendChild(ta); ta.select();",
+  "      try { document.execCommand('copy'); fatto(); } catch (e) { mostra('Copia non riuscita: seleziona il testo a mano.'); }",
+  "      document.body.removeChild(ta);",
+  "    }",
+  "    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(testo).then(fatto, fallback);",
+  "    else fallback();",
+  "  }",
+  "  var btnCodice = document.getElementById('copiaCodice');",
+  "  if (btnCodice) btnCodice.addEventListener('click', function () { copia(btnCodice.getAttribute('data-codice') || '', '✅ Copiato!'); });",
+  "  var btnMsg = document.getElementById('copiaMessaggio');",
+  "  var areaMsg = document.getElementById('messaggioCliente');",
+  "  if (btnMsg && areaMsg) btnMsg.addEventListener('click', function () { copia(areaMsg.value, '✅ Messaggio copiato!'); });",
+  "  var btnShare = document.getElementById('condividiCodice');",
+  "  if (btnShare && areaMsg) {",
+  "    if (navigator.share) btnShare.style.display = '';",
+  "    btnShare.addEventListener('click', function () {",
+  "      if (navigator.share) navigator.share({ title: 'La tua area cliente', text: areaMsg.value }).catch(function () {});",
+  "      else copia(areaMsg.value, '✅ Messaggio copiato!');",
+  "    });",
+  "  }",
+  "})();"
+].join('\n');
+function codiceCondivisioneHtml(c) {
+  const msg = messaggioCliente(c);
+  const btn = 'display:flex;align-items:center;justify-content:center;text-align:center;padding:15px 10px;font-size:1.05em;min-height:56px;margin:0';
+  return '<div style="margin-top:12px;border:2px solid #16a34a;border-radius:12px;padding:14px;background:#f2fbf5">'
+    + '<p style="margin:0;color:#3c5546;font-size:.92em">🔑 Codice invito da dare al cliente</p>'
+    + '<p style="margin:4px 0 12px"><code style="font-size:1.9em;font-weight:800;letter-spacing:2px;color:#0b3d2a">' + esc(c.codice) + '</code></p>'
+    + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">'
+    + '<a class="btn" href="' + esc(linkWhatsApp(c)) + '" target="_blank" rel="noopener" style="' + btn + ';background:#128c4b">💬 Invia su WhatsApp</a>'
+    + '<button type="button" id="copiaCodice" data-codice="' + esc(c.codice) + '" style="' + btn + '">📋 Copia codice</button>'
+    + '<button type="button" class="sec" id="copiaMessaggio" style="' + btn + '">💬 Copia messaggio per il cliente</button>'
+    + '<button type="button" class="sec" id="condividiCodice" style="' + btn + ';display:none">📲 Condividi…</button>'
+    + '</div>'
+    + '<p id="codiceFeedback" aria-live="polite" style="margin:10px 0 0;min-height:1.3em;font-weight:800;color:#0e7a3d"></p>'
+    + '<p style="margin:2px 0 0;font-size:.9em;color:#3c5546">WhatsApp e messaggio contengono già il link col codice inserito: il cliente tocca il link e preme «Entra». Condividi il link solo col cliente: chi lo ha può entrare nella sua area (rigenerando il codice, i vecchi link smettono di funzionare).</p>'
+    + '<details style="margin-top:8px"><summary>📱 QR code da far scansionare</summary>'
+    + '<div style="text-align:center;padding:10px 0">' + qrSvg(linkCliente(c), 200)
+    + '<p style="margin:8px 0 0;color:#3c5546;font-size:.92em">Il cliente inquadra il QR con la fotocamera: si apre la sua area col codice già inserito.</p>'
+    + '<p style="margin:10px 0 0"><a class="btn sec" href="/trainer/clienti/' + c.id + '/qr-codice" target="_blank">🖨 QR stampabile</a></p></div></details>'
+    + '<details style="margin-top:4px"><summary>💬 Anteprima messaggio per il cliente</summary>'
+    + '<textarea id="messaggioCliente" readonly rows="9" style="margin-top:8px">' + esc(msg) + '</textarea></details>'
+    + '</div><script>' + CONDIVIDI_JS + '</script>';
+}
+function qrCodicePage(c) {
+  return layout('QR codice cliente', '<div class="card" style="text-align:center">'
+    + '<h2 style="margin:0 0 4px">🏋️ Ergys Mjeda Trainer&amp;Clienti</h2>'
+    + '<p style="margin:0 0 12px;color:#3c5546">Area personale di <strong>' + esc(c.nome) + ' ' + esc(c.cognome) + '</strong></p>'
+    + qrSvg(linkCliente(c), 300)
+    + '<p style="margin:14px 0 4px;font-size:1.05em">Inquadra il QR con la fotocamera del telefono:<br>si apre la tua area col codice già inserito, premi «Entra».</p>'
+    + '<p style="margin:10px 0 0">Codice invito: <code style="font-size:1.5em;font-weight:800;letter-spacing:2px;color:#0b3d2a">' + esc(c.codice) + '</code></p>'
+    + '<p style="margin:6px 0 0;color:#3c5546;font-size:.92em">' + esc(linkCliente(c)) + '</p>'
+    + '<p class="no-print" style="margin:16px 0 0"><button onclick="window.print()" style="padding:14px 22px;font-size:1.05em">🖨 Stampa</button></p>'
+    + '<style>@media print{.no-print,header{display:none}}</style></div>', 'Trainer');
+}
+
 /* ---------- Pagine ---------- */
-function homePage() {
+function homePage(codiceInvito) {
   return layout('Benvenuto', `<div style="position:relative;border-radius:14px;overflow:hidden;margin-bottom:14px;background:#04150c">
     <img src="${FOTO_HERO_UOMO}" alt="Atleta che si allena duramente con il bilanciere" style="width:100%;height:340px;object-fit:cover;object-position:right center;display:block;opacity:.92">
     <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(3,20,12,.9) 25%,rgba(3,20,12,.35) 65%,rgba(3,20,12,0) 100%)"></div>
@@ -1463,9 +1706,11 @@ function homePage() {
       <p style="margin:0;font-size:.92em;color:#e7f5ec">Forza \u00b7 Massa \u00b7 Definizione \u2014 per lui e per lei</p>
     </div></div>
   <div class="card"><h2 style="margin-top:0">Entra nella tua area</h2>
-  <p style="margin:0"><a class="btn" href="/login" style="display:block;text-align:center;padding:15px;font-size:1.08em;margin:0 0 10px">🏋️ Entra come trainer</a></p>
+  ${codiceInvito ? `<p style="margin:0 0 10px;color:#0b3d2a"><strong>🔑 Il tuo codice invito è già inserito:</strong> premi «Entra» per aprire la tua area con scheda e piano alimentare.</p>
+  <form method="post" action="/cliente"><label>Il tuo codice invito<input name="codice" required value="${esc(codiceInvito)}" autocomplete="off" style="font-size:1.25em;font-weight:800;letter-spacing:2px;text-transform:uppercase;text-align:center"></label><button id="entraCliente" autofocus style="display:block;width:100%;text-align:center;padding:16px;font-size:1.15em">Entra</button></form>
+  <p style="margin:14px 0 0"><a class="btn sec" href="/login" style="display:block;text-align:center;padding:13px;margin:0">🏋️ Entra come trainer</a></p>` : `<p style="margin:0"><a class="btn" href="/login" style="display:block;text-align:center;padding:15px;font-size:1.08em;margin:0 0 10px">🏋️ Entra come trainer</a></p>
   <p style="margin:0"><a class="btn sec" href="/cliente" style="display:block;text-align:center;padding:15px;font-size:1.08em;margin:0">🔑 Entra con il tuo codice invito</a></p>
-  <p style="margin:10px 0 0;font-size:.88em;color:#3c5546">Sei un cliente seguito dal trainer? Usa il codice invito personale che ti ha dato Ergys.</p></div>
+  <p style="margin:10px 0 0;font-size:.88em;color:#3c5546">Sei un cliente seguito dal trainer? Usa il codice invito personale che ti ha dato Ergys.</p>`}</div>
   ${INSTALL_HTML}
   <div style="position:relative;border-radius:14px;overflow:hidden;margin-bottom:14px;background:#04150c">
     <img src="${FOTO_HERO_DONNA}" alt="Atleta che si allena duramente con le battle rope" style="width:100%;height:260px;object-fit:cover;object-position:left center;display:block;opacity:.92">
@@ -1499,9 +1744,10 @@ function trainerLogin(msg) {
   return layout('Login trainer', `<div class="card"><h2>Accesso trainer</h2>${msg ? `<p class="err">${esc(msg)}</p>` : ''}
   <form method="post" action="/login"><label>Password trainer<input type="password" name="password" required></label><button>Entra</button></form></div>`, '');
 }
-function clientLogin(msg) {
+function clientLogin(msg, codiceInvito) {
   return layout('Accesso cliente', `<div class="card"><h2>Accesso cliente</h2>${msg ? `<p class="err">${esc(msg)}</p>` : ''}
-  <form method="post" action="/cliente"><label>Il tuo codice invito<input name="codice" required placeholder="Es. ABCD-2345"></label><button>Entra</button></form></div>`, '');
+  ${codiceInvito && !msg ? '<p style="color:#0b3d2a"><strong>🔑 Codice già inserito:</strong> premi «Entra».</p>' : ''}
+  <form method="post" action="/cliente"><label>Il tuo codice invito<input name="codice" required placeholder="Es. ABCD-2345" value="${esc(codiceInvito || '')}" autocomplete="off" style="font-size:1.25em;font-weight:800;letter-spacing:2px;text-transform:uppercase;text-align:center"></label><button id="entraCliente" ${codiceInvito ? 'autofocus' : ''} style="display:block;width:100%;text-align:center;padding:16px;font-size:1.15em">Entra</button></form></div>`, '');
 }
 const PRIVACY = `<div class="card"><h2>Informativa privacy — BOZZA da far verificare</h2>
 <p><em>Testo di bozza: prima dell'uso con clienti veri va fatto verificare da un professionista/consulente privacy.</em></p>
@@ -1550,7 +1796,7 @@ function readClientForm(b) {
 function trainerHome() {
   const unread = db.messages.filter(m => m.da === 'cliente' && !m.letto).length;
   const obLabel = { forza: 'Forza', massa: 'Massa', definizione: 'Definizione', 'forza-massa': 'Forza + Massa', 'forza-definizione': 'Forza + Definizione', 'massa-definizione': 'Massa + Definizione', tutti: 'Misto completo' };
-  const rows = db.clients.map(c => `<div class="clientrow"><div class="info"><strong>${esc(c.nome)} ${esc(c.cognome)}</strong><br><span class="chip">${esc(obLabel[c.obiettivo] || c.obiettivo || '')}</span><span class="chip">Codice ${esc(c.codice)}</span><span class="chip">${db.plans[c.id] ? '🏋️ Scheda assegnata' : '⚠️ Scheda da creare'}</span>${db.mealPlans[c.id] ? '<span class="chip">🍽️ Piano alimentare</span>' : ''}</div><a class="btn" href="/trainer/clienti/${c.id}">Apri</a></div>`).join('');
+  const rows = db.clients.map(c => `<div class="clientrow"><div class="info"><strong>${esc(c.nome)} ${esc(c.cognome)}</strong><br><span class="chip">${esc(obLabel[c.obiettivo] || c.obiettivo || '')}</span><span class="chip">Codice ${esc(c.codice)}</span><span class="chip">${db.plans[c.id] ? '🏋️ Scheda assegnata' : '⚠️ Scheda da creare'}</span>${db.mealPlans[c.id] ? '<span class="chip">🍽️ Piano alimentare</span>' : ''}</div><a class="btn sec" href="${esc(linkWhatsApp(c))}" target="_blank" rel="noopener" title="Invia codice e link su WhatsApp" style="background:#128c4b;color:#fff">💬 WhatsApp</a><a class="btn" href="/trainer/clienti/${c.id}">Apri</a></div>`).join('');
   return layout('Pannello trainer', `<details class="card" ${db.clients.length ? '' : 'open'}><summary>➕ Nuovo cliente — inizia da qui</summary>
   <p style="margin:8px 0;color:#3c5546"><strong>1.</strong> Crea il cliente &nbsp;→&nbsp; <strong>2.</strong> Genera la scheda &nbsp;→&nbsp; <strong>3.</strong> Dagli il codice invito</p>
   ${clientForm(null, '/trainer/clienti')}</details>
@@ -1877,7 +2123,7 @@ function trainerClient(c) {
   const measRow = m => `<p>${esc(m.data)} — Peso: ${esc(m.peso)} kg · Massa grassa: ${esc(m.massa)}%</p>`;
   return layout('Cliente', `<p><a href="/trainer">← Tutti i clienti</a></p>
   <div class="card"><h2 style="margin:0">${esc(c.nome)} ${esc(c.cognome)}</h2>
-  <p style="margin:6px 0 0">Codice invito da dare al cliente: <code style="font-size:1.15em;font-weight:800">${esc(c.codice)}</code></p>
+  ${codiceCondivisioneHtml(c)}
   <nav class="shortcuts"><a href="#scheda">🏋️ Scheda</a><a href="#piano-alimentare">🍽️ Piano alimentare</a><a href="#messaggi">💬 Messaggi</a>${p ? `<a href="/trainer/clienti/${c.id}/stampa" target="_blank">🖨 Stampa</a>` : ''}</nav></div>
   <div class="card" id="scheda"><h3 style="margin-top:0">🏋️ Scheda</h3>
   <p style="margin:0 0 10px;color:#3c5546">Scegli come crearla: <strong>con l'AI</strong> scrivendo tu le indicazioni, <strong>dal profilo</strong> in un attimo dai dati del cliente, oppure <strong>da zero</strong> componendola tu esercizio per esercizio. Per cambiarla a mano tocca <strong>«✏️ Modifica scheda»</strong>: si apre una pagina separata solo per le modifiche. Quando crei una nuova scheda, la precedente resta salvata in <strong>«🗂️ Schede precedenti»</strong> qui sotto.</p>
@@ -1961,7 +2207,7 @@ function setSession(res, url, data) { const t = newSession(data); redirect(res, 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'); const pth = u.pathname; const s = session(req);
   try {
-    if (pth === '/') return send(res, 200, homePage());
+    if (pth === '/') return send(res, 200, homePage(codiceDaUrl(u.searchParams.get('codice'))));
     if (pth === '/manifest.webmanifest') { res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' }); return res.end(PWA_MANIFEST); }
     if (pth === '/sw.js') { res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' }); return res.end(PWA_SW); }
     if (pth === '/offline') return send(res, 200, offlinePage());
@@ -1976,21 +2222,22 @@ const server = http.createServer(async (req, res) => {
     if (pth === '/logout') { const t = cookies(req).sid; if (t) sessions.delete(t); return redirect(res, '/'); }
     if (pth === '/login' && req.method === 'GET') return send(res, 200, trainerLogin());
     if (pth === '/login' && req.method === 'POST') { const b = await parseBody(req); if (b.password === TRAINER_PASSWORD) return setSession(res, '/trainer', { role: 'trainer' }); return send(res, 401, trainerLogin('Password non corretta.')); }
-    if (pth === '/cliente' && req.method === 'GET') return send(res, 200, clientLogin());
-    if (pth === '/cliente' && req.method === 'POST') { const b = await parseBody(req); const c = db.clients.find(x => x.codice === String(b.codice || '').trim().toUpperCase()); if (c) return setSession(res, '/app', { role: 'client', clientId: c.id }); return send(res, 401, clientLogin('Codice invito non valido.')); }
+    if (pth === '/cliente' && req.method === 'GET') return send(res, 200, clientLogin('', codiceDaUrl(u.searchParams.get('codice'))));
+    if (pth === '/cliente' && req.method === 'POST') { const b = await parseBody(req); const c = db.clients.find(x => x.codice === String(b.codice || '').trim().toUpperCase()); if (c) return setSession(res, '/app', { role: 'client', clientId: c.id }); return send(res, 401, clientLogin('Codice invito non valido.', codiceDaUrl(b.codice))); }
 
     if (pth.startsWith('/trainer')) {
       if (!s || s.role !== 'trainer') return redirect(res, '/login');
       if (pth === '/trainer' && req.method === 'GET') return send(res, 200, trainerHome());
       if (pth === '/trainer/esercizi' && req.method === 'GET') return send(res, 200, exerciseLibrary());
       if (pth === '/trainer/clienti' && req.method === 'POST') { const b = await parseBody(req); const c = Object.assign({ id: id(), codice: code() }, readClientForm(b)); db.clients.push(c); saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '#scheda'); }
-      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|genera-ai|scheda-testo|scheda-esercizio|scheda-aggiungi|scheda-vuota|scheda-giorno|scheda-proprieta|scheda-storico-ripristina|scheda-storico-elimina|modifica-scheda|stampa|messaggio|piano-ai|piano-vuoto|piano-elimina|piano-proprieta|piano-modifica|piano-storico-ripristina|piano-storico-elimina))?$/);
+      const m = pth.match(/^\/trainer\/clienti\/([a-z0-9]+)(\/(codice|elimina|genera|genera-ai|scheda-testo|scheda-esercizio|scheda-aggiungi|scheda-vuota|scheda-giorno|scheda-proprieta|scheda-storico-ripristina|scheda-storico-elimina|modifica-scheda|stampa|qr-codice|messaggio|piano-ai|piano-vuoto|piano-elimina|piano-proprieta|piano-modifica|piano-storico-ripristina|piano-storico-elimina))?$/);
       if (m) {
         const c = db.clients.find(x => x.id === m[1]); if (!c) return send(res, 404, layout('Non trovato', '<div class="card">Cliente non trovato.</div>', 'Trainer'));
         const act = m[3];
         if (!act && req.method === 'GET') { db.messages.forEach(x => { if (x.clientId === c.id && x.da === 'cliente') x.letto = true; }); saveDb(); return send(res, 200, trainerClient(c)); }
         if (!act && req.method === 'POST') { Object.assign(c, readClientForm(await parseBody(req))); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'codice') { c.codice = code(); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'qr-codice' && req.method === 'GET') return send(res, 200, qrCodicePage(c));
         if (act === 'elimina') { db.clients = db.clients.filter(x => x.id !== c.id); delete db.plans[c.id]; if (db.planHistory) delete db.planHistory[c.id]; delete db.mealPlans[c.id]; if (db.mealHistory) delete db.mealHistory[c.id]; db.logs = db.logs.filter(x => x.clientId !== c.id); db.measurements = db.measurements.filter(x => x.clientId !== c.id); db.messages = db.messages.filter(x => x.clientId !== c.id); saveDb(); return redirect(res, '/trainer'); }
         if (act === 'modifica-scheda' && req.method === 'GET') { if (!db.plans[c.id]) return redirect(res, '/trainer/clienti/' + c.id + '#scheda'); return send(res, 200, trainerClientEdit(c)); }
         if (act === 'stampa' && req.method === 'GET') { const sid = u.searchParams.get('storico'); const voce = sid ? storicoSchede(c.id).find(v => v.id === sid) : null; const p = voce ? voce.scheda : db.plans[c.id]; if (!p) return redirect(res, '/trainer/clienti/' + c.id); ensureProps(p, c); return send(res, 200, printPlan(c, p)); }
