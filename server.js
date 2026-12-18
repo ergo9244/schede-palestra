@@ -733,7 +733,13 @@ button,.btn{min-height:44px}summary{cursor:pointer;min-height:44px;display:flex;
 .shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 2px}.shortcuts a{background:#dcefe0;color:#0b3d2a;font-weight:700;text-decoration:none;padding:10px 14px;border-radius:99px;min-height:44px;display:inline-flex;align-items:center}
 .clientrow{display:flex;align-items:center;gap:10px;padding:12px 4px;border-bottom:1px solid #d8e6d8}.clientrow .info{flex:1;min-width:0}
 .chip{display:inline-block;background:#dcefe0;color:#0b3d2a;padding:2px 9px;border-radius:99px;font-size:.82em;font-weight:700;margin:2px 4px 2px 0}
-details.card>summary{font-size:1.08em}input,select,textarea{font-size:16px}`;
+details.card>summary{font-size:1.08em}input,select,textarea{font-size:16px}
+.campanella{position:relative;display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;min-width:48px;border-radius:50%;background:rgba(255,255,255,.16);font-size:26px;line-height:1;text-decoration:none;vertical-align:middle;margin-left:8px}
+.campanella .campnum{position:absolute;top:-4px;right:-4px;background:#e5482e;color:#fff;border:2px solid #0b3d2a;border-radius:99px;min-width:24px;height:24px;padding:0 5px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:800}
+#messaggi{scroll-margin-top:16px}
+#messaggi.evidenzia{outline:3px solid #f5b301;outline-offset:2px;transition:outline-color .3s}
+.msgnuovo{display:inline-block;background:#e5482e;color:#fff;padding:2px 9px;border-radius:99px;font-size:.8em;font-weight:800;text-decoration:none;margin:2px 4px 2px 0}
+`;
 const FOTO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/uomo.jpg';
 const FOTO_DONNA = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/donna.jpg';
 const FOTO_HERO_UOMO = 'https://raw.githubusercontent.com/ergo9244/schede-palestra/main/hero-ergys.jpg';
@@ -863,8 +869,19 @@ function offlinePage() {
     + '<h2>Sei offline</h2><p>Controlla la connessione internet e riprova: scheda e piano alimentare si caricano appena torna la rete.</p>'
     + '<p><a class="btn" href="/">Riprova</a></p></div>', '');
 }
-function layout(title, body, who) {
-  return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${PWA_HEAD}<title>${esc(title)} — Ergys Mjeda Trainer&amp;Clienti</title><style>${CSS}</style></head><body><header><strong>🏋️ Ergys Mjeda — Trainer&amp;Clienti</strong><span>${who ? esc(who) + ' · <a href="/logout">Esci</a>' : '<a href="/privacy">Privacy</a>'}</span></header><main>${body}</main><script>${DEMO_JS}</script><script>${PWA_REGISTER_JS}</script><script>document.addEventListener('submit',function(){try{sessionStorage.setItem('scrollPos:'+location.pathname, String(window.scrollY));}catch(e){}});window.addEventListener('load',function(){try{var k='scrollPos:'+location.pathname;var y=sessionStorage.getItem(k);if(y!==null){sessionStorage.removeItem(k);window.scrollTo(0,parseInt(y,10));}}catch(e){}});</script></body></html>`;
+
+/* ---------- Campanella messaggi: avviso nuovi messaggi, click dritto all'area messaggi ---------- */
+function campanellaHtml(nonLetti, href) {
+  const n = nonLetti > 0 ? nonLetti : 0;
+  const label = n ? 'Messaggi non letti: ' + n + '. Tocca per leggerli' : 'Messaggi. Nessun nuovo messaggio';
+  return '<a class="campanella" href="' + esc(href) + '" aria-label="' + label + '" title="' + label + '">\u{1F514}'
+    + (n ? '<span class="campnum">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</a>';
+}
+function nonLettiDa(clientId, da) { return db.messages.filter(m => m.clientId === clientId && m.da === da && !m.letto).length; }
+const MSG_SCROLL_JS = "function vaiMessaggi(){if(location.hash!=='#messaggi')return;var el=document.getElementById('messaggi');if(!el)return;el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.add('evidenzia');setTimeout(function(){el.classList.remove('evidenzia');},2600);var ta=el.querySelector('textarea');if(ta)setTimeout(function(){try{ta.focus({preventScroll:true});}catch(e){}},450);}window.addEventListener('hashchange',vaiMessaggi);";
+
+function layout(title, body, who, bell) {
+  return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${PWA_HEAD}<title>${esc(title)} — Ergys Mjeda Trainer&amp;Clienti</title><style>${CSS}</style></head><body><header><strong>🏋️ Ergys Mjeda — Trainer&amp;Clienti</strong><span>${who ? esc(who) + (bell || '') + ' · <a href="/logout">Esci</a>' : '<a href="/privacy">Privacy</a>'}</span></header><main>${body}</main><script>${DEMO_JS}</script><script>${PWA_REGISTER_JS}</script><script>document.addEventListener('submit',function(){try{sessionStorage.setItem('scrollPos:'+location.pathname, String(window.scrollY));}catch(e){}});window.addEventListener('load',function(){try{var k='scrollPos:'+location.pathname;var y=sessionStorage.getItem(k);if(y!==null)sessionStorage.removeItem(k);if(location.hash){vaiMessaggi();return;}if(y!==null)window.scrollTo(0,parseInt(y,10));}catch(e){}});${MSG_SCROLL_JS}</script></body></html>`;
 }
 const DEMO_JS = `
 function mk(a){return {H:a[0],N:a[1],S:a[2],E:a[3],W:a[4],P:a[5],K:a[6],A:a[7],E2:a[8],W2:a[9],K2:a[10],A2:a[11]};}
@@ -1857,14 +1874,16 @@ function readClientForm(b) {
 }
 function trainerHome() {
   const unread = db.messages.filter(m => m.da === 'cliente' && !m.letto).length;
+  const primoNonLetto = db.clients.find(c => nonLettiDa(c.id, 'cliente') > 0);
+  const bellHref = primoNonLetto ? '/trainer/clienti/' + primoNonLetto.id + '#messaggi' : '#clienti';
   const obLabel = { forza: 'Forza', massa: 'Massa', definizione: 'Definizione', 'forza-massa': 'Forza + Massa', 'forza-definizione': 'Forza + Definizione', 'massa-definizione': 'Massa + Definizione', tutti: 'Misto completo' };
-  const rows = db.clients.map(c => `<div class="clientrow"><div class="info"><strong>${esc(c.nome)} ${esc(c.cognome)}</strong><br><span class="chip">${esc(obLabel[c.obiettivo] || c.obiettivo || '')}</span><span class="chip">Codice ${esc(c.codice)}</span><span class="chip">${db.plans[c.id] ? '🏋️ Scheda assegnata' : '⚠️ Scheda da creare'}</span>${db.mealPlans[c.id] ? '<span class="chip">🍽️ Piano alimentare</span>' : ''}</div><a class="btn sec" href="${esc(linkWhatsApp(c))}" target="_blank" rel="noopener" title="Invia codice e link su WhatsApp" style="background:#128c4b;color:#fff">💬 WhatsApp</a><a class="btn" href="/trainer/clienti/${c.id}">Apri</a></div>`).join('');
+  const rows = db.clients.map(c => `<div class="clientrow"><div class="info"><strong>${esc(c.nome)} ${esc(c.cognome)}</strong><br><span class="chip">${esc(obLabel[c.obiettivo] || c.obiettivo || '')}</span><span class="chip">Codice ${esc(c.codice)}</span><span class="chip">${db.plans[c.id] ? '🏋️ Scheda assegnata' : '⚠️ Scheda da creare'}</span>${db.mealPlans[c.id] ? '<span class="chip">🍽️ Piano alimentare</span>' : ''}${nonLettiDa(c.id, 'cliente') ? `<a class="msgnuovo" href="/trainer/clienti/${c.id}#messaggi">🔔 ${nonLettiDa(c.id, 'cliente')} nuovi messaggi</a>` : ''}</div><a class="btn sec" href="${esc(linkWhatsApp(c))}" target="_blank" rel="noopener" title="Invia codice e link su WhatsApp" style="background:#128c4b;color:#fff">💬 WhatsApp</a><a class="btn" href="/trainer/clienti/${c.id}">Apri</a></div>`).join('');
   return layout('Pannello trainer', `<details class="card" ${db.clients.length ? '' : 'open'}><summary>➕ Nuovo cliente — inizia da qui</summary>
   <p style="margin:8px 0;color:#3c5546"><strong>1.</strong> Crea il cliente &nbsp;→&nbsp; <strong>2.</strong> Genera la scheda &nbsp;→&nbsp; <strong>3.</strong> Dagli il codice invito</p>
   ${clientForm(null, '/trainer/clienti')}</details>
-  <div class="card"><h2 style="margin-top:0">I tuoi clienti ${unread ? `<span class="badge">${unread} messaggi da leggere</span>` : ''}</h2>
+  <div class="card" id="clienti"><h2 style="margin-top:0">I tuoi clienti ${unread ? `<span class="badge">${unread} messaggi da leggere</span>` : ''}</h2>
   ${db.clients.length ? rows : '<p>Nessun cliente ancora: creane uno qui sopra, ci vuole un minuto.</p>'}</div>
-  <div class="card"><div class="clientrow" style="border:0;padding:0"><div class="info"><strong>📚 Libreria esercizi</strong><br><span style="color:#3c5546">${EX.length} esercizi con dimostrazione fotografica, divisi per muscolo</span></div><a class="btn sec" href="/trainer/esercizi">Apri</a></div></div>`, 'Trainer');
+  <div class="card"><div class="clientrow" style="border:0;padding:0"><div class="info"><strong>📚 Libreria esercizi</strong><br><span style="color:#3c5546">${EX.length} esercizi con dimostrazione fotografica, divisi per muscolo</span></div><a class="btn sec" href="/trainer/esercizi">Apri</a></div></div>`, 'Trainer', campanellaHtml(unread, bellHref));
 }
 const MUSCLE_ORDER = ['Pettorali', 'Dorsali', 'Schiena', 'Deltoidi', 'Trapezio', 'Bicipiti', 'Tricipiti', 'Avambracci', 'Quadricipiti', 'Femorali', 'Glutei', 'Adduttori', 'Abduttori', 'Polpacci', 'Addome', 'Lombari', 'Collo', 'Cardio'];
 const MUSCLE_SYN = { Pettorali: 'petto pettorale', Dorsali: 'dorsale gran dorsale lat schiena dorso', Schiena: 'dorsali dorso schiena', Deltoidi: 'spalle spalla deltoide', Trapezio: 'trapezi spalle', Bicipiti: 'bicipite braccia braccio', Tricipiti: 'tricipite braccia braccio', Avambracci: 'avambraccio braccia braccio', Quadricipiti: 'quadricipite gambe gamba cosce coscia', Femorali: 'femorale posteriori gambe gamba cosce coscia', Glutei: 'gluteo sedere gambe gamba', Adduttori: 'adduttore interno coscia gambe', Abduttori: 'abduttore gambe gamba', Polpacci: 'polpaccio gambe gamba', Addome: 'addominali addominale core', Lombari: 'lombare schiena dorso', Collo: 'cervicale', Cardio: 'cardio fiato' };
@@ -2175,7 +2194,7 @@ function mealPlanSection(c) {
   return h;
 }
 
-function trainerClient(c) {
+function trainerClient(c, nonLettiPrima) {
   const p = db.plans[c.id];
   if (p) ensureProps(p, c);
   const logs = db.logs.filter(l => l.clientId === c.id).slice().reverse();
@@ -2186,7 +2205,7 @@ function trainerClient(c) {
   return layout('Cliente', `<p><a href="/trainer">← Tutti i clienti</a></p>
   <div class="card"><h2 style="margin:0">${esc(c.nome)} ${esc(c.cognome)}</h2>
   ${codiceCondivisioneHtml(c)}
-  <nav class="shortcuts"><a href="#scheda">🏋️ Scheda</a><a href="#piano-alimentare">🍽️ Piano alimentare</a><a href="#messaggi">💬 Messaggi</a>${p ? `<a href="/trainer/clienti/${c.id}/stampa" target="_blank">🖨 Stampa</a>` : ''}</nav></div>
+  <nav class="shortcuts"><a href="#scheda">🏋️ Scheda</a><a href="#piano-alimentare">🍽️ Piano alimentare</a><a href="#messaggi">💬 Messaggi${nonLettiPrima ? ` <span class="badge">${nonLettiPrima} nuovi</span>` : ''}</a>${p ? `<a href="/trainer/clienti/${c.id}/stampa" target="_blank">🖨 Stampa</a>` : ''}</nav></div>
   <div class="card" id="scheda"><h3 style="margin-top:0">🏋️ Scheda</h3>
   <p style="margin:0 0 10px;color:#3c5546">Scegli come crearla: <strong>con l'AI</strong> scrivendo tu le indicazioni, <strong>dal profilo</strong> in un attimo dai dati del cliente, oppure <strong>da zero</strong> componendola tu esercizio per esercizio. Per cambiarla a mano tocca <strong>«✏️ Modifica scheda»</strong>: si apre una pagina separata solo per le modifiche. Quando crei una nuova scheda, la precedente resta salvata in <strong>«🗂️ Schede precedenti»</strong> qui sotto.</p>
   ${AI_KEY ? `<form method="post" action="/trainer/clienti/${c.id}/genera-ai"><label>Istruzioni per l'AI (facoltativo): scrivi tu come vuoi la scheda</label><textarea name="istruzioni" rows="3" maxlength="1000" placeholder="Es.: 4 giorni, petto due volte a settimana, niente squat (ginocchio), superserie petto-schiena il giorno 1, stripping alla leg extension con 40 kg, piramidale 10-8-6 alla panca con recupero 2 min"></textarea><button style="width:100%;padding:14px;font-size:1.05em">🤖 Genera scheda con AI</button></form><p style="font-size:.9em;color:#3c5546">L'AI segue le tue istruzioni con priorità e tiene conto di focus e limitazioni. Il cliente non vede come è stata creata: per lui è la tua scheda.</p>` : '<p style="font-size:.9em;color:#3c5546"><strong>AI non configurata:</strong> aggiungi la chiave GROQ_API_KEY nelle variabili d’ambiente del servizio su Render per generare le schede con l’intelligenza artificiale.</p>'}
@@ -2209,7 +2228,9 @@ function trainerClient(c) {
   <details class="card"><summary>👤 Profilo cliente (dati, obiettivo, giorni)</summary><div style="margin-top:8px">${clientForm(c, '/trainer/clienti/' + c.id)}</div></details>
   <details class="card"><summary>⚙️ Gestione cliente (codice, elimina)</summary>
   <form method="post" action="/trainer/clienti/${c.id}/codice" style="margin-top:8px"><button class="sec">Rigenera codice (il vecchio smette di funzionare)</button></form>
-  <form method="post" action="/trainer/clienti/${c.id}/elimina" onsubmit="return confirm('Eliminare cliente e tutti i suoi dati?')" style="margin-top:8px"><button class="sec" style="background:#fde8e8;color:#8b1a1a">Elimina cliente</button></form></details>`, 'Trainer');
+  <form method="post" action="/trainer/clienti/${c.id}/elimina" onsubmit="return confirm('Eliminare cliente e tutti i suoi dati?')" style="margin-top:8px"><button class="sec" style="background:#fde8e8;color:#8b1a1a">Elimina cliente</button></form></details>`, 'Trainer',
+  campanellaHtml((nonLettiPrima || 0) + db.messages.filter(m => m.da === 'cliente' && !m.letto && m.clientId !== c.id).length,
+    (() => { const altro = db.clients.find(x => x.id !== c.id && nonLettiDa(x.id, 'cliente') > 0); return (!nonLettiPrima && altro) ? '/trainer/clienti/' + altro.id + '#messaggi' : '#messaggi'; })()));
 }
 
 function trainerClientEdit(c) {
@@ -2241,19 +2262,20 @@ function exerciseLibrary() {
   h += '<script>function normQ(s){return String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[\'\u2019`]/g,"");}function filterEx(){var ws=normQ(document.getElementById("cerca").value).split(/\\s+/).filter(Boolean);var t=document.getElementById("filtro-tipo").value;var list=document.getElementById("exlist");var gs=[].slice.call(list.querySelectorAll(".exgroup"));function matchAll(h){var x=normQ(h);return ws.every(function(w){return x.indexOf(w)>-1;});}function scoreName(name){var n=normQ(name);var s=0;ws.forEach(function(w){var i=n.indexOf(w);if(i===0)s-=100;else if(i>0&&/[\\s\\-\\(\\/]/.test(n.charAt(i-1)))s-=50;s+=Math.min(i<0?99:i,40);});return s;}gs.forEach(function(gr){var rows=[].slice.call(gr.querySelectorAll(".exrow"));var vis=0;rows.forEach(function(r,ix){if(r.getAttribute("data-ord")===null)r.setAttribute("data-ord",ix);var show=(!ws.length||matchAll(r.getAttribute("data-s")))&&(!t||r.getAttribute("data-t")===t);r.style.display=show?"":"none";if(show)vis++;});rows.sort(function(a,b){var d=ws.length?scoreName(a.getAttribute("data-nome")||"")-scoreName(b.getAttribute("data-nome")||""):0;return d||((+a.getAttribute("data-ord"))-(+b.getAttribute("data-ord")));}).forEach(function(r){gr.appendChild(r);});gr.style.display=vis?"":"none";});function gsc(g){if(!ws.length)return 0;var mn=normQ(g.getAttribute("data-mname")||"");var ms=normQ(g.getAttribute("data-muscle")||"");if(ws.indexOf(mn)>-1)return 0;if(ws.some(function(w){return mn.indexOf(w)===0;}))return 1;if(ws.some(function(w){return ms.indexOf(w)>-1;}))return 2;return 3;}gs.sort(function(a,b){return (gsc(a)-gsc(b))||((isNaN(+a.getAttribute("data-ord"))?99:+a.getAttribute("data-ord"))-(isNaN(+b.getAttribute("data-ord"))?99:+b.getAttribute("data-ord")));}).forEach(function(g){list.appendChild(g);});}</' + 'script>';
   return layout('Libreria esercizi', h + demoDialog(), 'Trainer');
 }
-function clientHome(c) {
+function clientHome(c, nonLettiPrima) {
   const p = db.plans[c.id];
   if (p) ensureProps(p, c);
   const msgs = db.messages.filter(m => m.clientId === c.id).slice().reverse();
-  return layout('La mia scheda', `<div class="card"><h2>Ciao ${esc(c.nome)}!</h2><p>Questa è la tua area personale: vedi solo la tua scheda.</p></div>
+  return layout('La mia scheda', `<div class="card"><h2>Ciao ${esc(c.nome)}!</h2><p>Questa è la tua area personale: vedi solo la tua scheda.</p>
+  <nav class="shortcuts"><a href="#messaggi">💬 Messaggi col trainer${nonLettiPrima ? ` <span class="badge">${nonLettiPrima} nuovi</span>` : ''}</a></nav></div>
   ${planHtmlCliente(p, c.sesso, c.nome + ' ' + c.cognome)}
   ${storicoClienteHtml(c, !p)}
   ${db.mealPlans[c.id] ? mealPlanHtml(db.mealPlans[c.id]) : ''}
   ${storicoPianiClienteHtml(c)}
   <div class="card"><h3>Registra un allenamento</h3><form method="post" action="/app/allenamento"><label>Cosa hai allenato<input name="testo" required placeholder="Es. Giorno 1 completato"></label><label>Carichi usati<input name="carichi" placeholder="Es. Panca 40 kg, Squat 60 kg"></label><button>Salva allenamento</button></form></div>
   <div class="card"><h3>Registra le misure</h3><form method="post" action="/app/misure"><div class="row"><div><label>Peso (kg)<input name="peso"></label></div><div><label>Massa grassa %<input name="massa"></label></div></div><button>Salva misure</button></form></div>
-  <div class="card"><h3>Messaggi con il trainer</h3>${msgs.length ? msgs.map(m => `<p><strong>${m.da === 'cliente' ? 'Tu' : 'Trainer'}:</strong> ${esc(m.testo)} <small>(${esc(m.data)})</small></p>`).join('') : '<p>Nessun messaggio.</p>'}
-  <form method="post" action="/app/messaggio"><label>Scrivi al trainer<textarea name="testo" required rows="3"></textarea></label><button>Invia</button></form></div>`, c.nome + ' ' + c.cognome);
+  <div class="card" id="messaggi"><h3>💬 Messaggi con il trainer</h3>${msgs.length ? msgs.map(m => `<p><strong>${m.da === 'cliente' ? 'Tu' : 'Trainer'}:</strong> ${esc(m.testo)} <small>(${esc(m.data)})</small></p>`).join('') : '<p>Nessun messaggio.</p>'}
+  <form method="post" action="/app/messaggio"><label>Scrivi al trainer<textarea name="testo" required rows="3"></textarea></label><button>Invia</button></form></div>`, c.nome + ' ' + c.cognome, campanellaHtml(nonLettiPrima || 0, '#messaggi'));
 }
 
 /* ---------- Routing ---------- */
@@ -2296,7 +2318,7 @@ const server = http.createServer(async (req, res) => {
       if (m) {
         const c = db.clients.find(x => x.id === m[1]); if (!c) return send(res, 404, layout('Non trovato', '<div class="card">Cliente non trovato.</div>', 'Trainer'));
         const act = m[3];
-        if (!act && req.method === 'GET') { db.messages.forEach(x => { if (x.clientId === c.id && x.da === 'cliente') x.letto = true; }); saveDb(); return send(res, 200, trainerClient(c)); }
+        if (!act && req.method === 'GET') { const nl = nonLettiDa(c.id, 'cliente'); db.messages.forEach(x => { if (x.clientId === c.id && x.da === 'cliente') x.letto = true; }); saveDb(); return send(res, 200, trainerClient(c, nl)); }
         if (!act && req.method === 'POST') { Object.assign(c, readClientForm(await parseBody(req))); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'codice') { c.codice = code(); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
         if (act === 'qr-codice' && req.method === 'GET') return send(res, 200, qrCodicePage(c));
@@ -2331,7 +2353,7 @@ const server = http.createServer(async (req, res) => {
           else if (b.azione === 'rimuovi-alimento' && ps && ps.alimenti[ai2]) ps.alimenti.splice(ai2, 1);
           else if (b.azione === 'grammi' && ps && ps.alimenti[ai2]) ps.alimenti[ai2] = mkAlimento(ps.alimenti[ai2].nome, b.grammi);
           saveDb(); } return redirect(res, '/trainer/clienti/' + c.id); }
-        if (act === 'messaggio') { const b = await parseBody(req); if (b.testo) db.messages.push({ id: id(), clientId: c.id, da: 'trainer', testo: b.testo, data: today(), letto: true }); saveDb(); return redirect(res, '/trainer/clienti/' + c.id); }
+        if (act === 'messaggio') { const b = await parseBody(req); if (b.testo) db.messages.push({ id: id(), clientId: c.id, da: 'trainer', testo: b.testo, data: today(), letto: false }); saveDb(); return redirect(res, '/trainer/clienti/' + c.id + '#messaggi'); }
       }
       return send(res, 404, layout('Non trovato', '<div class="card">Pagina non trovata.</div>', 'Trainer'));
     }
@@ -2339,11 +2361,11 @@ const server = http.createServer(async (req, res) => {
     if (pth.startsWith('/app')) {
       if (!s || s.role !== 'client') return redirect(res, '/cliente');
       const c = db.clients.find(x => x.id === s.clientId); if (!c) return redirect(res, '/cliente');
-      if (pth === '/app' && req.method === 'GET') return send(res, 200, clientHome(c));
+      if (pth === '/app' && req.method === 'GET') { const nl = nonLettiDa(c.id, 'trainer'); db.messages.forEach(x => { if (x.clientId === c.id && x.da === 'trainer') x.letto = true; }); saveDb(); return send(res, 200, clientHome(c, nl)); }
       const b = await parseBody(req);
       if (pth === '/app/allenamento') { if (b.testo) db.logs.push({ id: id(), clientId: c.id, data: today(), testo: b.testo, carichi: b.carichi || '' }); saveDb(); return redirect(res, '/app'); }
       if (pth === '/app/misure') { db.measurements.push({ id: id(), clientId: c.id, data: today(), peso: b.peso || '', massa: b.massa || '' }); saveDb(); return redirect(res, '/app'); }
-      if (pth === '/app/messaggio') { if (b.testo) db.messages.push({ id: id(), clientId: c.id, da: 'cliente', testo: b.testo, data: today(), letto: false }); saveDb(); return redirect(res, '/app'); }
+      if (pth === '/app/messaggio') { if (b.testo) db.messages.push({ id: id(), clientId: c.id, da: 'cliente', testo: b.testo, data: today(), letto: false }); saveDb(); return redirect(res, '/app#messaggi'); }
       return send(res, 404, layout('Non trovato', '<div class="card">Pagina non trovata.</div>', c.nome));
     }
     return send(res, 404, layout('Non trovato', '<div class="card"><h2>Pagina non trovata</h2><p><a href="/">Torna alla home</a></p></div>', ''));
